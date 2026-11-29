@@ -11,12 +11,12 @@ const TF_SEC = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '1d': 86400 };
 const TV_TF = { '1m': '1', '5m': '5', '15m': '15', '1h': '60', '1d': 'D' };
 const SRC_KEY = 'marches:botChart';
 const readSrc = () => { try { return localStorage.getItem(SRC_KEY) === 'tv' ? 'tv' : 'bot'; } catch { return 'bot'; } };
-const TV = { gold: 'COMEX:GC1!', nas100: 'NASDAQ:NDX', spx: 'SP:SPX', eurusd: 'FX:EURUSD', silver: 'COMEX:SI1!', dow: 'DJ:DJI', russell: 'TVC:RUT', nasx: 'CME_MINI:NQ1!',
+const TV = { gold: 'COMEX:GC1!', nas100: 'NASDAQ:NDX', spx: 'SP:SPX', eurusd: 'FX:EURUSD', silver: 'COMEX:SI1!', dow: 'DJ:DJI', russell: 'TVC:RUT', nasx: 'CME_MINI:NQ1!', sol: 'BINANCE:SOLUSDT.P',
   tlt: 'NASDAQ:TLT', googl: 'NASDAQ:GOOGL', pltr: 'NASDAQ:PLTR', lly: 'NYSE:LLY', ba: 'NYSE:BA' };
 // Symboles intégrables dans le widget (les indices et futures n'y sont pas disponibles : CFD équivalents, comme sur FTMO)
-const TV_EMBED = { ...TV, gold: 'OANDA:XAUUSD', nas100: 'CAPITALCOM:US100', spx: 'CAPITALCOM:US500', silver: 'OANDA:XAGUSD', dow: 'CAPITALCOM:US30', russell: 'CAPITALCOM:RTY', btc: 'BINANCE:BTCUSDT.P', eth: 'BINANCE:ETHUSDT.P', nasx: 'CAPITALCOM:US100' };
+const TV_EMBED = { ...TV, gold: 'OANDA:XAUUSD', nas100: 'CAPITALCOM:US100', spx: 'CAPITALCOM:US500', silver: 'OANDA:XAGUSD', dow: 'CAPITALCOM:US30', russell: 'CAPITALCOM:RTY', btc: 'BINANCE:BTCUSDT.P', eth: 'BINANCE:ETHUSDT.P', nasx: 'CAPITALCOM:US100', sol: 'BINANCE:SOLUSDT.P' };
 // Code court affiché à la place d'un émoji (contrat équivalent)
-const CODE = { btc: 'BTC', eth: 'ETH', gold: 'XAU', nas100: 'NDX', spx: 'SPX', eurusd: 'EURUSD', silver: 'XAG', dow: 'DJI', russell: 'RUT', nasx: 'NQ' };
+const CODE = { btc: 'BTC', eth: 'ETH', gold: 'XAU', nas100: 'NDX', spx: 'SPX', eurusd: 'EURUSD', silver: 'XAG', dow: 'DJI', russell: 'RUT', nasx: 'NQ', sol: 'SOL' };
 const LIVE_MS = 15_000;
 const CANDLE_MS = 30_000;
 const PAGE = 40;
@@ -28,8 +28,8 @@ const local = (sec) => sec - new Date(sec * 1000).getTimezoneOffset() * 60;
  * l'échelle Yahoo : ils sont décalés de l'écart Binance − Yahoo (celui du bot s'il trade sur Binance, sinon la médiane
  * des clôtures communes). Binance injoignable (pays bloqué) ou écart inconnu : bougies Yahoo, comme avant.
  */
-const BN_SYM = { gold: 'XAUUSDT', silver: 'XAGUSDT', btc: 'BTCUSDT', eth: 'ETHUSDT' };
-const BN_CRYPTO = new Set(['btc', 'eth']); // cotent 24 h / 24, même échelle que le bot (pas de décalage)
+const BN_SYM = { gold: 'XAUUSDT', silver: 'XAGUSDT', btc: 'BTCUSDT', eth: 'ETHUSDT', sol: 'SOLUSDT' };
+const BN_CRYPTO = new Set(['btc', 'eth', 'sol']); // cotent 24 h / 24, même échelle que le bot (pas de décalage)
 const NYH = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hour12: false });
 /** Marché des métaux ouvert (dimanche 18 h → vendredi 17 h à New York, pause de 17 h) : Binance cote aussi le week-end. */
 function metalsOpen(t) {
