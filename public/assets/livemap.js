@@ -115,10 +115,15 @@ export function createLiveMap(h) {
           <g class="lm-heat" id="lm-heat"></g>
           <path class="lm-night" id="lm-night" filter="url(#lm-blur-${uid})"/>
           <g class="lm-sun" id="lm-sun"><circle r="26" fill="url(#lm-glow-${uid})"/><circle r="4" class="lm-sun-core"/></g>
+          <g class="lm-names" id="lm-names"></g>
           <g class="lm-links" style="--flow:url(#lm-flow-${uid})">${links}</g>
           <g class="lm-places">${places}</g>
         </svg>
         <div class="lm-tip" id="lm-tip" hidden></div>
+        <div class="lm-zoom" role="group" aria-label="${h.esc(h.t('lm.zoom'))}">
+          <button type="button" data-z="in" aria-label="${h.esc(h.t('lm.zoomIn'))}">+</button><button type="button" data-z="out" aria-label="${h.esc(h.t('lm.zoomOut'))}">−</button><button type="button" data-z="reset" aria-label="${h.esc(h.t('lm.zoomReset'))}">⟲</button>
+          <span class="lm-zl" aria-live="polite"></span></div>
+        <div class="lm-whint" hidden>${h.esc(h.t('lm.wheel'))}</div>
       </div>
       <p class="lm-legend"><span><i class="lm-k open"></i>${h.t('lm.open')}</span><span><i class="lm-k closed"></i>${h.t('lm.closed')}</span><span><i class="lm-k night"></i>${h.t('lm.night')}</span><span class="lm-hint">${h.t('lm.hint')}</span></p>`;
     tip = root.querySelector('#lm-tip');
@@ -141,9 +146,97 @@ export function createLiveMap(h) {
       const top = r.top - s.top > s.height / 2 ? r.top - s.top - tip.offsetHeight - 12 : r.bottom - s.top + 12;
       tip.style.left = `${left}px`; tip.style.top = `${Math.max(4, top)}px`;
     };
+    // ---------- Zoom (carte plate : cadre SVG ; globe : échelle de la projection) ----------
+    const zl = root.querySelector('.lm-zl'), whint = root.querySelector('.lm-whint');
+    const showZ = (k) => { zl.textContent = k > 1.02 ? `×${k.toFixed(1)}` : ''; root.classList.toggle('zoomed', k > 1.02); };
+    let hintTimer = 0;
+    const wheelHint = () => { whint.hidden = false; clearTimeout(hintTimer); hintTimer = setTimeout(() => { whint.hidden = true; }, 1400); };
+    const fz = { k: 1, cx: W / 2, cy: H / 2 };
+    const placeG = [...root.querySelectorAll('.lm-place')];
+    const applyFlat = () => {
+      fz.k = Math.max(1, Math.min(8, fz.k));
+      const vw = W / fz.k, vh = H / fz.k;
+      fz.cx = Math.max(vw / 2, Math.min(W - vw / 2, fz.cx)); fz.cy = Math.max(vh / 2, Math.min(H - vh / 2, fz.cy));
+      svg.setAttribute('viewBox', `${(fz.cx - vw / 2).toFixed(2)} ${(fz.cy - vh / 2).toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`);
+      for (const g of placeG) { const [x, y] = pos[g.dataset.ix]; g.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${(1 / fz.k).toFixed(4)})`); }
+      svg.style.touchAction = fz.k > 1.02 ? 'none' : '';
+      // Points des terres et noms des pays à taille fixe à l'écran
+      root.querySelector(`#lm-dots-${uid}`)?.setAttribute('patternTransform', `scale(${(1 / fz.k).toFixed(4)})`);
+      flatNames();
+      stage.classList.toggle('flat-zoomed', fz.k > 1.02);
+      showZ(fz.k); tip.hidden = true; if (!sel) root.querySelectorAll('.lm-place.on').forEach((n) => n.classList.remove('on'));
+    };
+    let nameData = null;
+    function flatNames() {
+      const g = root.querySelector('#lm-names'); if (!g) return;
+      if (fz.k < 1.8) { g.innerHTML = ''; return; }
+      if (!nameData) {
+        const paths = [...root.querySelectorAll('.lm-land path')];
+        // Pays aux territoires lointains : nom placé sur la partie principale
+        const AT = { 250: [2.5, 46.6], 840: [-98, 39], 578: [9, 61.5], 643: [95, 62], 124: [-100, 57], 554: [172.5, -42], 360: [114, -1], 152: [-71, -33], 826: [-1.8, 52.8], 528: [5.6, 52.2], 208: [9.3, 56], 724: [-3.7, 40.3], 620: [-8, 39.6] };
+        nameData = world.countries.map((c, i) => {
+          const b = paths[i]?.getBBox(); if (!b || !c.name) return null;
+          const at = AT[Number(c.id)] ? proj(...AT[Number(c.id)]) : [b.x + b.width / 2, b.y + b.height / 2];
+          return { name: c.name.toUpperCase(), x: at[0], y: at[1], a: AT[Number(c.id)] ? Math.min(b.width * b.height, 4000) : b.width * b.height };
+        })
+          .filter(Boolean).sort((a, b) => b.a - a.a);
+      }
+      const r = svg.getBoundingClientRect(); const upx = (W / fz.k) / Math.max(1, r.width); // unités de carte par pixel
+      const fs = 10 * upx, vw = W / fz.k, vh = H / fz.k, x0 = fz.cx - vw / 2, y0 = fz.cy - vh / 2;
+      const taken = [], out = [];
+      for (const n of nameData) {
+        if (n.a * fz.k * fz.k < 900) break;
+        if (n.x < x0 || n.x > x0 + vw || n.y < y0 || n.y > y0 + vh) continue;
+        const w = n.name.length * fs * 0.62 + 6 * upx, b = [n.x - w / 2, n.y - fs, n.x + w / 2, n.y + fs];
+        if (taken.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
+        taken.push(b); out.push(`<text x="${n.x.toFixed(1)}" y="${n.y.toFixed(1)}" style="font-size:${fs.toFixed(3)}px">${h.esc(n.name)}</text>`);
+      }
+      g.innerHTML = out.join('');
+    }
+    const svgPt = (cx, cy) => { const m = svg.getScreenCTM(); return m ? new DOMPoint(cx, cy).matrixTransform(m.inverse()) : { x: W / 2, y: H / 2 }; };
+    const flatZoomAt = (px, py, f) => { const k2 = Math.max(1, Math.min(8, fz.k * f)); fz.cx = px - (px - fz.cx) * fz.k / k2; fz.cy = py - (py - fz.cy) * fz.k / k2; fz.k = k2; applyFlat(); };
+    svg.addEventListener('wheel', (e) => {
+      if (!(e.ctrlKey || e.metaKey)) { wheelHint(); return; }
+      e.preventDefault(); const pt = svgPt(e.clientX, e.clientY);
+      flatZoomAt(pt.x, pt.y, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0022)));
+    }, { passive: false });
+    svg.addEventListener('dblclick', (e) => { e.preventDefault(); const pt = svgPt(e.clientX, e.clientY); flatZoomAt(pt.x, pt.y, 2); });
+    // Doigts : pincer pour zoomer, glisser pour se déplacer quand on est zoomé
+    const fp = new Map(); let fpinch = null, fpan = null, panned = false;
+    svg.addEventListener('pointerdown', (e) => {
+      fp.set(e.pointerId, [e.clientX, e.clientY]); panned = false;
+      if (fp.size === 2) { const [a, b] = [...fp.values()]; fpinch = { d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, k0: fz.k }; fpan = null; return; }
+      if (fz.k > 1.02) fpan = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!fp.has(e.pointerId)) return;
+      fp.set(e.pointerId, [e.clientX, e.clientY]);
+      if (fpinch && fp.size === 2) {
+        const [a, b] = [...fp.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const pt = svgPt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+        flatZoomAt(pt.x, pt.y, (fpinch.k0 * d / fpinch.d0) / fz.k); panned = true; return;
+      }
+      if (fpan && fpan.id === e.pointerId) {
+        const dx = e.clientX - fpan.x, dy = e.clientY - fpan.y;
+        if (!panned && Math.hypot(dx, dy) < 5) return;
+        if (!panned) { panned = true; try { svg.setPointerCapture(e.pointerId); } catch { /* rien */ } }
+        const r = svg.getBoundingClientRect(), u = (W / fz.k) / r.width;
+        fz.cx -= dx * u; fz.cy -= dy * u; fpan.x = e.clientX; fpan.y = e.clientY; applyFlat();
+      }
+    });
+    const fend = (e) => { fp.delete(e.pointerId); if (fp.size < 2) fpinch = null; if (fpan?.id === e.pointerId) fpan = null; };
+    svg.addEventListener('pointerup', fend); svg.addEventListener('pointercancel', fend);
+    svg.addEventListener('click', (e) => { if (panned) { e.stopImmediatePropagation(); panned = false; } }, true);
+    root.querySelector('.lm-zoom').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-z]'); if (!b) return;
+      const f = b.dataset.z === 'in' ? 1.7 : 1 / 1.7;
+      if (mode === 'globe') { if (b.dataset.z === 'reset') globe.resetZoom(); else globe.zoomBy(f); return; }
+      if (b.dataset.z === 'reset') { fz.k = 1; fz.cx = W / 2; fz.cy = H / 2; applyFlat(); return; }
+      flatZoomAt(fz.cx, fz.cy, f);
+    });
     const canvasRect = (x, y) => { const b = root.querySelector('.lm-canvas').getBoundingClientRect(); return { left: b.left + x - 4, top: b.top + y - 4, width: 8, height: 8, bottom: b.top + y + 4 }; };
     globe = createGlobe(root.querySelector('#lm-globe'), {
-      places: PLACES, links: LINKS, heat: h.heat, mapIndex: h.mapIndex, reduced: () => !!h.reduced?.(),
+      places: PLACES, links: LINKS, heat: h.heat, onZoom: (k) => { if (mode === 'globe') showZ(k); }, onWheelHint: wheelHint, mapIndex: h.mapIndex, reduced: () => !!h.reduced?.(),
       sun: (now) => { const v = sun(now); return { lon: v.lon, decDeg: v.dec / RAD }; },
       state: () => ({ items, openSet, pct: (id) => items.find((y) => y.id === id)?.changePct, label: (id) => { const x = items.find((y) => y.id === id); return x && !x.outdated && Number.isFinite(x.changePct) ? h.fmtPct(x.changePct) : ''; } }),
       onHover: (id, x, y) => { if (sel) return; if (id) showAt(id, canvasRect(x, y), false); else tip.hidden = true; },
@@ -158,6 +251,7 @@ export function createLiveMap(h) {
     const setMode = (m) => {
       mode = m; try { localStorage.setItem(MODE_KEY, m); } catch { /* rien */ }
       stage.dataset.mode = m; root.dataset.mode = m; sel = null; tip.hidden = true;
+      showZ(m === 'globe' ? globe.zoom : fz.k);
       root.querySelectorAll('[data-lm-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lmMode === m)));
       if (m === 'globe') globe.start().then((ok) => { if (!ok) setMode('flat'); }); else globe.stop();
     };

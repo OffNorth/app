@@ -1462,3 +1462,22 @@ main { position: relative; }
 @media (max-width: 640px) { .lm-side { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .lm-canvas { animation: none; } }
 .livemap[data-mode="globe"] .lm-hint::before { content: none; }
+
+/* Zoom : boutons, niveau, indication molette */
+.lm-grat, .lm-land path, .lm-link { vector-effect: non-scaling-stroke; }
+.lm-zoom { position: absolute; right: 10px; bottom: 10px; z-index: 4; display: grid; grid-template-columns: 34px; gap: 1px; background: var(--border);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7), 0 0 18px -8px var(--glow); }
+.lm-zoom button { height: 34px; border: 0; background: color-mix(in srgb, var(--surface) 88%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  color: var(--hi); font: 600 17px var(--mono); cursor: pointer; transition: background .2s, color .2s; }
+.lm-zoom button:hover { background: var(--accent); color: var(--on-accent); }
+.lm-zoom button[data-z="reset"] { font-size: 14px; }
+.lm-zl { position: absolute; right: calc(100% + 8px); bottom: 6px; font: 600 11px var(--mono); color: var(--accent); white-space: nowrap; text-shadow: 0 0 10px var(--glow); }
+.lm-whint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; padding: 10px 16px; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 78%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--border);
+  color: var(--hi); font: 600 13px var(--font); animation: tipIn .2s ease-out; }
+.lm-stage.flat-zoomed { overflow: hidden !important; }
+.lm-stage.flat-zoomed .lm-svg { cursor: grab; } .lm-stage.flat-zoomed .lm-svg:active { cursor: grabbing; }
+@media (max-width: 640px) { .lm-stage.flat-zoomed .lm-svg { width: 100%; } .lm-zoom { grid-template-columns: 38px; } .lm-zoom button { height: 38px; } }
+.lm-svg:focus, .lm-svg:focus-visible, .lm-canvas:focus { outline: none; }
+.lm-names { pointer-events: none; } .lm-names text { text-anchor: middle; dominant-baseline: middle; font-family: var(--font); font-weight: 600; letter-spacing: .04em;
+  fill: color-mix(in srgb, var(--accent) 45%, var(--muted)); opacity: .8; animation: popIn .3s ease-out; }
