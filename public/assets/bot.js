@@ -648,10 +648,11 @@ export function createBot(ctx) {
     try {
       if (target && l0 != null && l0 >= 0 && l0 <= n - 1) {
         const l1 = Math.max(l0, Math.min(n - 1, target.exitT ? c.zones.logical(local(target.exitT)) : n - 1));
-        const pad = Math.max(12, Math.round((l1 - l0) * 0.35));
-        const from = Math.max(0, l0 - pad), to = Math.max(from + 20, target.exitT ? l1 + pad : n - 1 + Math.max(10, pad / 2));
+        // au moins ~120 bougies visibles : on voit le contexte autour du trade, pas seulement 3 bougies en gros plan
+        const pad = Math.max(50, Math.round((l1 - l0) * 0.5));
+        const from = Math.max(0, l0 - pad), to = Math.max(from + 120, target.exitT ? l1 + pad : n - 1 + Math.max(10, pad / 3));
         c.chart.timeScale().setVisibleLogicalRange({ from, to });
-      } else if (c.first || target) c.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 150), to: n + 6 }); // position plus récente que les bougies : fin du graphique
+      } else if (c.first || target) c.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 220), to: n + 6 }); // position plus récente que les bougies : fin du graphique
     } finally { c.first = false; st.focus = null; }
   }
 
