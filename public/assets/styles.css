@@ -1482,3 +1482,6 @@ main { position: relative; }
 .lm-names { pointer-events: none; } .lm-names text { text-anchor: middle; dominant-baseline: middle; font-family: var(--font); font-weight: 600; letter-spacing: .04em;
   fill: color-mix(in srgb, var(--accent) 45%, var(--muted)); opacity: .8; animation: popIn .3s ease-out; }
 #market-clock { margin-top: 12px; } /* sous les indices */
+/* Grands écrans : tous les onglets sur toute la largeur ; l'accueil passe à 4 colonnes */
+@media (min-width: 1750px) { .home { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .paper, .compte-mode { max-width: 1100px; margin-left: auto; margin-right: auto; } } /* Compte : colonne centrée */

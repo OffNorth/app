@@ -13,7 +13,7 @@ import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 import { createLiveMap } from './livemap.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 94; // à garder égal à VERSION ('v94') dans /sw.js
+const APP_BUILD = 95; // à garder égal à VERSION ('v95') dans /sw.js
 const APP_VERSION = `${APP_BUILD} (01/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];
@@ -1725,7 +1725,7 @@ function renderChrome() {
 
 function render() {
   comfort.renderTicker();
-  document.body.classList.toggle('wide-view', state.tab === 'bot'); // onglet Bot : toute la largeur de l'écran
+  document.body.classList.add('wide-view'); // tous les onglets : toute la largeur de l'écran
   for (const t of TABS) {
     $(`#view-${t}`).hidden = t !== state.tab;
     document.querySelector(`.tabbar [data-tab="${t}"]`).setAttribute('aria-current', t === state.tab ? 'page' : 'false');
