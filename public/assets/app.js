@@ -13,7 +13,7 @@ import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 import { createLiveMap } from './livemap.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 91; // à garder égal à VERSION ('v91') dans /sw.js
+const APP_BUILD = 92; // à garder égal à VERSION ('v92') dans /sw.js
 const APP_VERSION = `${APP_BUILD} (01/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];
@@ -1658,7 +1658,11 @@ function renderFavs() {
 
 function renderIndices(region) {
   if (MACRO_GROUPS.includes(region)) return renderMacro(region);
-  if (region === 'carte') return renderWorldMap($('#grid-carte'));
+  if (region === 'carte') { // même carte en direct que l'accueil (carte plate par défaut ici)
+    idxMap ??= createLiveMap({ t, esc, fmtLevel, fmtPct, indexName, country, marketClock, cdHTML, heat, mapIndex: MAP_INDEX, onOpen: (x) => openIndexChart(x),
+      reduced: () => matchMedia('(prefers-reduced-motion: reduce)').matches, modeKey: 'marches:mapModeIdx', defaultMode: 'flat' });
+    idxMap.mount($('#grid-carte')); idxMap.update(state.indices?.indices || []); return;
+  }
   if (region === 'taux') return analysis.renderRates($('#grid-taux'));
   const grid = $(`#grid-${region}`);
   const list = state.indices?.indices?.filter((i) => i.region === region);
@@ -2126,11 +2130,11 @@ function homeRow({ key, logo, label, sub, price, pct }) {
   return `<li><button type="button" class="mv-row" data-home="${esc(key)}">${logo || ''}<span class="mv-l"><strong>${esc(label)}</strong><small>${esc(sub || '')}</small></span>
     <span class="mv-p">${price}<b class="${signClass(pct)}">${fmtPct(pct)}</b></span></button></li>`;
 }
-let liveMap = null;
+let liveMap = null, idxMap = null;
 function renderHome() {
   const box = $('#home');
   // Carte du monde en direct (créée une fois, mise à jour sans relancer ses animations)
-  liveMap ??= createLiveMap({ t, esc, fmtLevel, fmtPct, indexName, country, marketClock, cdHTML, heat, mapIndex: MAP_INDEX, onOpen: (x) => openIndexChart(x) });
+  liveMap ??= createLiveMap({ t, esc, fmtLevel, fmtPct, indexName, country, marketClock, cdHTML, heat, mapIndex: MAP_INDEX, onOpen: (x) => openIndexChart(x), reduced: () => matchMedia('(prefers-reduced-motion: reduce)').matches });
   liveMap.mount($('#livemap'));
   liveMap.update(state.indices?.indices || []);
   if (!box.dataset.drawn) { box.dataset.drawn = '1'; setTimeout(() => box.classList.add('no-anim'), 1200); } // panneaux animés à la 1re arrivée seulement

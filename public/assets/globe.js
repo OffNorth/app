@@ -1,0 +1,271 @@
+// Globe 3D de la carte en direct (canvas, projection orthographique d3-geo, chargée à la demande depuis /vendor/geo).
+// Rotation automatique lente, glisser pour tourner (avec inertie), nuit côté opposé au soleil, arcs animés entre les
+// places ouvertes, places qui pulsent. Coupé hors écran, onglet caché ou animations réduites (rotation automatique).
+
+const RAD = Math.PI / 180;
+let libs = null;
+function script(src) {
+  return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+}
+/** d3-array → d3-geo → topojson-client, puis les contours des pays (Natural Earth 1:110m). */
+function loadLibs() {
+  libs ??= (async () => {
+    if (!window.d3?.geoOrthographic) { await script('/vendor/geo/d3-array.min.js'); await script('/vendor/geo/d3-geo.min.js'); }
+    if (!window.topojson) await script('/vendor/geo/topojson-client.min.js');
+    const topo = await (await fetch('/data/countries-110m.json')).json();
+    const countries = window.topojson.feature(topo, topo.objects.countries).features.filter((f) => f.id !== '010');
+    const borders = window.topojson.mesh(topo, topo.objects.countries, (a, b) => a !== b);
+    return { d3: window.d3, countries, borders };
+  })();
+  return libs;
+}
+
+function css(el, name, fb) { return getComputedStyle(el).getPropertyValue(name).trim() || fb; }
+
+/**
+ * h : { places: [[id, city, lon, lat]], links: [[a, b]], sun(now) → {dec, lon} en radians / degrés, heat(pct, max),
+ *       mapIndex, reduced(), onHover(id|null, x, y), onPick(id, x, y), state() → { items, openSet, pct(id), label(id) } }
+ */
+export function createGlobe(box, h) {
+  let L = null, proj = null, path = null, ctx = null, cv = null, W = 0, H = 0, R = 0, dpr = 1;
+  let rot = [-10, -22], vel = [0, 0], drag = null, lastInteract = 0, raf = 0, visible = true, running = false, tween = null, hover = null, sel = null;
+  let landPat = null, colors = {};
+  const grat = { type: 'MultiLineString', coordinates: [] };
+  for (let lon = -180; lon < 180; lon += 20) grat.coordinates.push(Array.from({ length: 37 }, (_, i) => [lon, -90 + i * 5]));
+  for (let lat = -60; lat <= 60; lat += 20) grat.coordinates.push(Array.from({ length: 73 }, (_, i) => [-180 + i * 5, lat]));
+
+  cv = document.createElement('canvas');
+  cv.className = 'lm-canvas';
+  cv.setAttribute('role', 'img');
+  box.appendChild(cv);
+  ctx = cv.getContext('2d');
+
+  function readColors() {
+    const el = box;
+    colors = { accent: css(el, '--accent', '#b197fc'), up: css(el, '--up', '#2ebd85'), down: css(el, '--down', '#f6465d'), muted: css(el, '--muted', '#7b8795'),
+      border: css(el, '--border', '#1c232b'), bg: css(el, '--bg', '#07090c'), hi: css(el, '--hi', '#eef2f6'), cyan: css(el, '--cyan', '#5ee0ff'),
+      light: document.documentElement.dataset.theme === 'light' };
+    // Motif de points pour les terres (style de la carte plate)
+    const p = document.createElement('canvas'); p.width = p.height = Math.round(4 * dpr);
+    const c = p.getContext('2d'); c.fillStyle = colors.light ? 'rgba(60,72,88,.55)' : 'rgba(150,160,175,.55)';
+    c.beginPath(); c.arc(p.width / 2, p.height / 2, 0.85 * dpr, 0, Math.PI * 2); c.fill();
+    landPat = ctx.createPattern(p, 'repeat');
+    landPat?.setTransform?.(new DOMMatrix().scale(1 / dpr)); // motif en pixels d'écran, pas agrandi par la densité
+  }
+
+  function resize() {
+    const r = box.getBoundingClientRect();
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = Math.max(200, r.width); H = Math.max(220, Math.min(560, r.width < 640 ? r.width * 0.92 : r.width * 0.5));
+    cv.style.height = `${H}px`;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    R = Math.min(W, H) / 2 * 0.86;
+    if (proj) proj.scale(R).translate([W / 2, H / 2]);
+    readColors();
+  }
+
+  const visibleAt = (lon, lat) => L.d3.geoDistance([lon, lat], [-rot[0], -rot[1]]) < Math.PI / 2 - 0.02;
+
+  function draw(now) {
+    if (!L || !proj) return;
+    const { d3 } = L;
+    const st = h.state();
+    proj.rotate([rot[0], rot[1], 0]);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const cx = W / 2, cy = H / 2;
+    // Halo de l'atmosphère
+    const atm = ctx.createRadialGradient(cx, cy, R * 0.92, cx, cy, R * 1.22);
+    atm.addColorStop(0, `${colors.accent}55`); atm.addColorStop(0.45, `${colors.cyan}18`); atm.addColorStop(1, 'transparent');
+    ctx.fillStyle = atm; ctx.beginPath(); ctx.arc(cx, cy, R * 1.22, 0, Math.PI * 2); ctx.fill();
+    // Océan : dégradé éclairé du côté du soleil
+    const s = h.sun(now);
+    const sp = proj([s.lon, s.decDeg]);
+    const lit = sp && visibleAt(s.lon, s.decDeg) ? sp : [cx - R * 0.35, cy - R * 0.4];
+    const sea = ctx.createRadialGradient(lit[0], lit[1], R * 0.05, cx, cy, R * 1.05);
+    if (colors.light) { sea.addColorStop(0, '#f7f9ff'); sea.addColorStop(1, '#d6deea'); } else { sea.addColorStop(0, '#1a2134'); sea.addColorStop(0.6, '#0d121c'); sea.addColorStop(1, '#06080c'); }
+    ctx.fillStyle = sea; ctx.beginPath(); path({ type: 'Sphere' }); ctx.fill();
+    // Grille
+    ctx.beginPath(); path(grat); ctx.strokeStyle = colors.light ? 'rgba(60,72,88,.12)' : 'rgba(177,151,252,.10)'; ctx.lineWidth = 0.6; ctx.stroke();
+    // Terres (points) puis pays coloriés selon la variation du jour
+    ctx.beginPath(); for (const f of L.countries) path(f);
+    ctx.fillStyle = colors.light ? 'rgba(230,234,240,.9)' : 'rgba(20,26,36,.95)'; ctx.fill();
+    ctx.fillStyle = landPat; ctx.fill();
+    for (const f of L.countries) {
+      const id = h.mapIndex[Number(f.id)]; if (!id) continue;
+      const x = st.items.find((y) => y.id === id); if (!x || x.outdated || !Number.isFinite(x.changePct)) continue;
+      ctx.beginPath(); path(f); ctx.globalAlpha = colors.light ? 0.4 : 0.5; ctx.fillStyle = h.heat(x.changePct, 2.5); ctx.fill(); ctx.globalAlpha = 1;
+    }
+    ctx.beginPath(); path(L.borders); ctx.strokeStyle = colors.light ? 'rgba(60,72,88,.25)' : 'rgba(177,151,252,.18)'; ctx.lineWidth = 0.5; ctx.stroke();
+    // Nuit : demi-sphère opposée au soleil, avec crépuscule
+    const anti = [s.lon + 180, -s.decDeg];
+    for (const [r, a] of [[90, colors.light ? 0.12 : 0.42], [84, colors.light ? 0.06 : 0.18]]) {
+      ctx.beginPath(); path(d3.geoCircle().center(anti).radius(r)()); ctx.fillStyle = `rgba(0,0,8,${a})`; ctx.fill();
+    }
+    // Arcs : grands cercles entre places, un éclat circule quand l'une des deux est ouverte
+    const pos = Object.fromEntries(h.places.map(([id, , lon, lat]) => [id, [lon, lat]]));
+    h.links.forEach(([a, b], i) => {
+      const live = st.openSet.has(a) || st.openSet.has(b);
+      const ip = d3.geoInterpolate(pos[a], pos[b]);
+      const n = 48, pts = [];
+      for (let k = 0; k <= n; k++) { const ll = ip(k / n); const lift = 1 + 0.05 * Math.sin((k / n) * Math.PI); pts.push({ ll, lift, vis: L.d3.geoDistance(ll, [-rot[0], -rot[1]]) < Math.PI / 2 - 0.18 }); }
+      const xy = (p) => { const q = proj(p.ll); return [cx + (q[0] - cx) * p.lift, cy + (q[1] - cy) * p.lift]; };
+      ctx.lineWidth = 1; ctx.strokeStyle = colors.light ? 'rgba(110,69,201,.25)' : 'rgba(177,151,252,.22)';
+      ctx.beginPath(); let on = false;
+      for (const p of pts) { if (!p.vis) { on = false; continue; } const [x, y] = xy(p); if (on) ctx.lineTo(x, y); else ctx.moveTo(x, y); on = true; }
+      ctx.stroke();
+      if (!live) return;
+      const head = ((now / 2600 + i * 0.37) % 1.3) - 0.15;
+      for (let k = 1; k <= n; k++) {
+        const t0 = (k - 1) / n, d = head - t0;
+        if (d < 0 || d > 0.22 || !pts[k].vis || !pts[k - 1].vis) continue;
+        const a2 = 1 - d / 0.22;
+        const [x0, y0] = xy(pts[k - 1]), [x1, y1] = xy(pts[k]);
+        ctx.strokeStyle = `rgba(${colors.light ? '110,69,201' : '177,151,252'},${a2})`; ctx.lineWidth = 1 + 1.6 * a2;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      }
+    });
+    // Places : point, onde si ouverte ; étiquettes ensuite, sans chevauchement
+    ctx.textBaseline = 'middle';
+    const labels = [];
+    for (const [id, city, lon, lat] of h.places) {
+      if (!visibleAt(lon, lat)) continue;
+      const [x, y] = proj([lon, lat]);
+      const open = st.openSet.has(id), ch = st.pct(id);
+      const col = open ? (ch > 0.05 ? colors.up : ch < -0.05 ? colors.down : colors.accent) : colors.muted;
+      if (open && !h.reduced()) {
+        const ph = ((now / 2200) + id.length * 0.13) % 1;
+        ctx.beginPath(); ctx.arc(x, y, 4 + ph * 14, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.globalAlpha = 1 - ph; ctx.lineWidth = 1.2; ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      if (id === hover || id === sel) { ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fillStyle = `${colors.accent}40`; ctx.fill(); }
+      ctx.beginPath(); ctx.arc(x, y, open ? 4 : 3.2, 0, Math.PI * 2); ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = open ? 12 : 0; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.lineWidth = 1.2; ctx.strokeStyle = colors.bg; ctx.stroke();
+      labels.push({ id, city, x, y, open, ch, rank: (id === sel || id === hover ? 0 : open ? 1 : 2) });
+    }
+    labels.sort((a, b) => a.rank - b.rank);
+    const taken = [];
+    for (const { id, city, x, y, open, ch } of labels) {
+      { // étiquette : ville (claire si ouverte) et variation du jour
+        const pc = st.label(id), strong = open || id === hover || id === sel;
+        ctx.font = '600 11px Inter, system-ui, sans-serif';
+        const w = Math.max(ctx.measureText(city).width, pc ? 46 : 0) + 10;
+        const box = [x + 5, y - 12, x + 5 + w, y + 13];
+        if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+        taken.push(box);
+        ctx.font = '600 11px Inter, system-ui, sans-serif';
+        ctx.lineWidth = 3; ctx.strokeStyle = colors.bg; ctx.strokeText(city, x + 8, y - 5); ctx.fillStyle = strong ? colors.hi : colors.muted; ctx.fillText(city, x + 8, y - 5);
+        if (pc) { ctx.font = '600 10px ui-monospace, Menlo, monospace'; ctx.strokeText(pc, x + 8, y + 7); ctx.fillStyle = ch > 0 ? colors.up : ch < 0 ? colors.down : colors.muted; ctx.fillText(pc, x + 8, y + 7); }
+      }
+    }
+    // Reflet sur le bord
+    const rim = ctx.createRadialGradient(cx, cy, R * 0.75, cx, cy, R);
+    rim.addColorStop(0, 'transparent'); rim.addColorStop(1, colors.light ? 'rgba(110,69,201,.12)' : 'rgba(177,151,252,.16)');
+    ctx.fillStyle = rim; ctx.beginPath(); path({ type: 'Sphere' }); ctx.fill();
+  }
+
+  function frame(now) {
+    raf = 0;
+    if (!running) return;
+    if (tween) {
+      const k = Math.min(1, (now - tween.t0) / 900), e = 1 - (1 - k) ** 3;
+      rot = [tween.from[0] + (tween.to[0] - tween.from[0]) * e, tween.from[1] + (tween.to[1] - tween.from[1]) * e];
+      if (k >= 1) tween = null;
+    } else if (!drag) {
+      if (Math.abs(vel[0]) + Math.abs(vel[1]) > 0.01) { rot[0] += vel[0]; rot[1] = Math.max(-70, Math.min(70, rot[1] + vel[1])); vel = [vel[0] * 0.94, vel[1] * 0.94]; }
+      else if (!h.reduced() && now - lastInteract > 5000 && !sel) rot[0] += 0.06; // rotation lente vers l'est
+    }
+    draw(now);
+    if (visible && !document.hidden) raf = requestAnimationFrame(frame);
+  }
+  function kick() { if (running && !raf && visible && !document.hidden) raf = requestAnimationFrame(frame); }
+
+  function pickAt(px, py) {
+    let best = null, bd = 20;
+    for (const [id, , lon, lat] of h.places) {
+      if (!visibleAt(lon, lat)) continue;
+      const [x, y] = proj([lon, lat]); const d = Math.hypot(x - px, y - py);
+      if (d < bd) { bd = d; best = { id, x, y }; }
+    }
+    return best;
+  }
+  const local = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener('pointerdown', (e) => {
+    const [x, y] = local(e);
+    drag = { x, y, x0: x, y0: y, t: performance.now(), moved: false, id: e.pointerId };
+    vel = [0, 0]; tween = null; lastInteract = performance.now();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    const [x, y] = local(e);
+    if (drag && drag.id === e.pointerId) {
+      const dx = x - drag.x, dy = y - drag.y;
+      if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) > 6) { drag.moved = true; try { cv.setPointerCapture(e.pointerId); } catch { /* rien */ } }
+      if (drag.moved) {
+        const k = 90 / R;
+        rot = [rot[0] + dx * k, Math.max(-70, Math.min(70, rot[1] - dy * k))];
+        vel = [dx * k * 0.6, -dy * k * 0.6];
+        drag.x = x; drag.y = y; lastInteract = performance.now();
+        kick();
+      }
+      return;
+    }
+    if (e.pointerType === 'mouse') {
+      const p = pickAt(x, y);
+      const id = p?.id || null;
+      cv.style.cursor = id ? 'pointer' : 'grab';
+      if (id !== hover) { hover = id; h.onHover(id, p?.x, p?.y); kick(); }
+    }
+  });
+  const end = (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const was = drag; drag = null; lastInteract = performance.now();
+    if (!was.moved && e.type === 'pointerup') {
+      const [x, y] = local(e);
+      const p = pickAt(x, y);
+      if (p) { h.onPick(p.id, p.x, p.y); } else { sel = null; h.onPick(null); }
+    }
+    kick();
+  };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+  cv.addEventListener('pointerleave', () => { if (hover) { hover = null; h.onHover(null); } });
+
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { visible = es.some((x) => x.isIntersecting); kick(); }) : null;
+  io?.observe(cv);
+  const onVis = () => kick();
+  document.addEventListener('visibilitychange', onVis);
+  const ro = 'ResizeObserver' in window ? new ResizeObserver(() => { resize(); kick(); }) : null;
+  ro?.observe(box);
+  const themeObs = new MutationObserver(() => { readColors(); kick(); });
+  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  return {
+    async start() {
+      running = true;
+      if (!L) {
+        try { L = await loadLibs(); } catch { box.classList.add('lm-globe-na'); return false; }
+        proj = L.d3.geoOrthographic().clipAngle(90).precision(0.5);
+        path = L.d3.geoPath(proj, ctx);
+        resize();
+      }
+      kick();
+      return true;
+    },
+    stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; },
+    /** Tourne le globe pour centrer une place (et la garde choisie). */
+    focus(id) {
+      const p = h.places.find((x) => x[0] === id);
+      sel = id;
+      if (!p) return;
+      let to0 = -p[2];
+      while (to0 - rot[0] > 180) to0 -= 360;
+      while (rot[0] - to0 > 180) to0 += 360;
+      tween = { t0: performance.now(), from: [...rot], to: [to0, Math.max(-60, Math.min(60, -p[3]))] };
+      lastInteract = performance.now();
+      kick();
+    },
+    clear() { sel = null; kick(); },
+    /** Position actuelle d'une place à l'écran (pour l'infobulle). */
+    where(id) { const p = h.places.find((x) => x[0] === id); if (!p || !proj || !visibleAt(p[2], p[3])) return null; const [x, y] = proj([p[2], p[3]]); return { x, y }; },
+    redraw() { kick(); },
+  };
+}

@@ -2,6 +2,8 @@
 // de l'indice principal de chaque pays, liaisons animées entre les grandes places. SVG pur, aucune dépendance.
 // Projection Equal Earth, calée sur les points de public/data/world.json (même projection que la carte des indices).
 
+import { createGlobe } from './globe.js';
+
 const A1 = 1.340264, A2 = -0.081106, A3 = 0.000893, A4 = 0.003796, M = Math.sqrt(3) / 2;
 const RAD = Math.PI / 180;
 function eqRaw(lon, lat) {
@@ -47,6 +49,10 @@ function sun(now) {
 export function createLiveMap(h) {
   // h : { t, esc, fmtLevel, fmtPct, indexName, country, marketClock, cdHTML, onOpen(item), reduced() }
   let world = null, loading = false, root = null, proj = null, items = [], tip = null, timer = null, sel = null;
+  let globe = null, openSet = new Set();
+  const uid = Math.random().toString(36).slice(2, 7); // identifiants SVG propres à chaque carte (accueil, indices)
+  const MODE_KEY = h.modeKey || 'marches:mapMode';
+  let mode = (() => { try { return localStorage.getItem(MODE_KEY) || h.defaultMode || 'globe'; } catch { return h.defaultMode || 'globe'; } })();
 
   function load() {
     if (world || loading) return;
@@ -91,22 +97,25 @@ export function createLiveMap(h) {
     root.innerHTML = `
       <div class="lm-head">
         <div><h2>${h.t('lm.title')}</h2><p class="lm-sub"><span class="lm-live"></span><span id="lm-open"></span></p></div>
-        <div class="lm-clocks" id="lm-clocks"></div>
+        <div class="lm-side"><div class="lm-mode" role="group" aria-label="${h.esc(h.t('lm.view'))}">
+          <button type="button" data-lm-mode="globe" aria-pressed="${mode === 'globe'}">◍ ${h.t('lm.globe')}</button><button type="button" data-lm-mode="flat" aria-pressed="${mode === 'flat'}">▭ ${h.t('lm.flat')}</button></div>
+          <div class="lm-clocks" id="lm-clocks"></div></div>
       </div>
-      <div class="lm-stage">
+      <div class="lm-stage" data-mode="${mode}">
+        <div class="lm-globe" id="lm-globe"></div>
         <svg class="lm-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="${h.esc(h.t('lm.title'))}">
           <defs>
-            <pattern id="lm-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="1.05" class="lm-pat"/></pattern>
-            <radialGradient id="lm-glow"><stop offset="0" stop-color="var(--accent)" stop-opacity=".55"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient>
-            <linearGradient id="lm-flow" x1="0" x2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="0"/><stop offset=".5" stop-color="var(--accent)"/><stop offset="1" stop-color="#5ee0ff" stop-opacity=".2"/></linearGradient>
-            <filter id="lm-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="6"/></filter>
+            <pattern id="lm-dots-${uid}" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="1.05" class="lm-pat"/></pattern>
+            <radialGradient id="lm-glow-${uid}"><stop offset="0" stop-color="var(--accent)" stop-opacity=".55"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient>
+            <linearGradient id="lm-flow-${uid}" x1="0" x2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="0"/><stop offset=".5" stop-color="var(--accent)"/><stop offset="1" stop-color="#5ee0ff" stop-opacity=".2"/></linearGradient>
+            <filter id="lm-blur-${uid}" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="6"/></filter>
           </defs>
           <path class="lm-grat" d="${grat.join('')}"/>
-          <g class="lm-land">${land}</g>
+          <g class="lm-land" style="--dots:url(#lm-dots-${uid})">${land}</g>
           <g class="lm-heat" id="lm-heat"></g>
-          <path class="lm-night" id="lm-night" filter="url(#lm-blur)"/>
-          <g class="lm-sun" id="lm-sun"><circle r="26" fill="url(#lm-glow)"/><circle r="4" class="lm-sun-core"/></g>
-          <g class="lm-links">${links}</g>
+          <path class="lm-night" id="lm-night" filter="url(#lm-blur-${uid})"/>
+          <g class="lm-sun" id="lm-sun"><circle r="26" fill="url(#lm-glow-${uid})"/><circle r="4" class="lm-sun-core"/></g>
+          <g class="lm-links" style="--flow:url(#lm-flow-${uid})">${links}</g>
           <g class="lm-places">${places}</g>
         </svg>
         <div class="lm-tip" id="lm-tip" hidden></div>
@@ -114,6 +123,45 @@ export function createLiveMap(h) {
       <p class="lm-legend"><span><i class="lm-k open"></i>${h.t('lm.open')}</span><span><i class="lm-k closed"></i>${h.t('lm.closed')}</span><span><i class="lm-k night"></i>${h.t('lm.night')}</span><span class="lm-hint">${h.t('lm.hint')}</span></p>`;
     tip = root.querySelector('#lm-tip');
     const svg = root.querySelector('svg');
+    const stage = root.querySelector('.lm-stage');
+    // Infobulle d'une place, placée près d'un rectangle à l'écran (point de la carte plate ou du globe)
+    const showAt = (id, r, sticky) => {
+      const x = items.find((y) => y.id === id);
+      if (!x) return;
+      sel = sticky ? id : sel;
+      const c = h.marketClock(x);
+      const open = c?.kind === 'close';
+      tip.innerHTML = `<b>${h.esc(h.indexName(x))}</b><small>${h.esc(h.country(x.country))} · ${h.esc(PLACES.find((p) => p[0] === id)[1])}</small>
+        <span class="lm-tip-v">${x.outdated ? '—' : h.fmtLevel(x.price)} <em class="${x.changePct > 0 ? 'up' : x.changePct < 0 ? 'down' : ''}">${x.outdated ? '' : h.fmtPct(x.changePct)}</em></span>
+        <span class="lm-tip-s ${open ? 'open' : ''}">${open ? h.t('lm.open') : h.t('lm.closed')} ${c ? h.cdHTML(c, 'cd lm-cd') : ''}</span>
+        <button type="button" class="lm-tip-go" data-go-ix="${h.esc(id)}">${h.t('lm.chart')} →</button>`;
+      tip.hidden = false;
+      const s = stage.getBoundingClientRect();
+      const left = Math.min(Math.max(8 + stage.scrollLeft, r.left - s.left + stage.scrollLeft + r.width / 2 - 95), stage.scrollLeft + s.width - 198);
+      const top = r.top - s.top > s.height / 2 ? r.top - s.top - tip.offsetHeight - 12 : r.bottom - s.top + 12;
+      tip.style.left = `${left}px`; tip.style.top = `${Math.max(4, top)}px`;
+    };
+    const canvasRect = (x, y) => { const b = root.querySelector('.lm-canvas').getBoundingClientRect(); return { left: b.left + x - 4, top: b.top + y - 4, width: 8, height: 8, bottom: b.top + y + 4 }; };
+    globe = createGlobe(root.querySelector('#lm-globe'), {
+      places: PLACES, links: LINKS, heat: h.heat, mapIndex: h.mapIndex, reduced: () => !!h.reduced?.(),
+      sun: (now) => { const v = sun(now); return { lon: v.lon, decDeg: v.dec / RAD }; },
+      state: () => ({ items, openSet, pct: (id) => items.find((y) => y.id === id)?.changePct, label: (id) => { const x = items.find((y) => y.id === id); return x && !x.outdated && Number.isFinite(x.changePct) ? h.fmtPct(x.changePct) : ''; } }),
+      onHover: (id, x, y) => { if (sel) return; if (id) showAt(id, canvasRect(x, y), false); else tip.hidden = true; },
+      onPick: (id, x, y) => {
+        if (!id) { sel = null; tip.hidden = true; globe.clear(); return; }
+        if (sel === id) { const it = items.find((v) => v.id === id); if (it) h.onOpen(it); return; }
+        showAt(id, canvasRect(x, y), true);
+        globe.focus(id);
+        setTimeout(() => { const w = sel === id && globe.where(id); if (w) showAt(id, canvasRect(w.x, w.y), true); }, 950);
+      },
+    });
+    const setMode = (m) => {
+      mode = m; try { localStorage.setItem(MODE_KEY, m); } catch { /* rien */ }
+      stage.dataset.mode = m; root.dataset.mode = m; sel = null; tip.hidden = true;
+      root.querySelectorAll('[data-lm-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lmMode === m)));
+      if (m === 'globe') globe.start().then((ok) => { if (!ok) setMode('flat'); }); else globe.stop();
+    };
+    root.querySelector('.lm-mode').addEventListener('click', (e) => { const b = e.target.closest('[data-lm-mode]'); if (b && b.dataset.lmMode !== mode) setMode(b.dataset.lmMode); });
     const show = (g, sticky) => {
       const id = g.dataset.ix, x = items.find((y) => y.id === id);
       if (!x) return;
@@ -162,6 +210,7 @@ export function createLiveMap(h) {
     svg.addEventListener('focusin', (e) => { const g = e.target.closest('.lm-place'); if (g) show(g, false); });
     tip.addEventListener('click', (e) => { const b = e.target.closest('[data-go-ix]'); if (b) { const x = items.find((y) => y.id === b.dataset.goIx); if (x) h.onOpen(x); } });
     root.classList.add('ready');
+    if (mode === 'globe') setMode('globe');
     paint();
     clearInterval(timer);
     timer = setInterval(() => { if (root?.isConnected) tick(); else clearInterval(timer); }, 30_000);
@@ -183,7 +232,7 @@ export function createLiveMap(h) {
   function paint() {
     if (!root?.classList.contains('ready')) return;
     let nOpen = 0, nAll = 0;
-    const openSet = new Set();
+    openSet = new Set();
     for (const [id] of PLACES) {
       const g = root.querySelector(`.lm-place[data-ix="${id}"]`);
       const x = items.find((y) => y.id === id);
@@ -201,6 +250,7 @@ export function createLiveMap(h) {
       g.setAttribute('aria-label', `${h.indexName(x)} · ${open ? h.t('lm.open') : h.t('lm.closed')}${ch == null ? '' : ` · ${h.fmtPct(ch)}`}`);
     }
     root.querySelectorAll('.lm-link').forEach((p) => p.classList.toggle('live', openSet.has(p.dataset.a) || openSet.has(p.dataset.b)));
+    globe?.redraw();
     const o = root.querySelector('#lm-open');
     if (o) o.textContent = nAll ? h.t('lm.openN', { n: nOpen, m: nAll }) : '';
     const st = root.querySelector('.lm-stage');
