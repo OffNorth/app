@@ -365,7 +365,10 @@ export function createBot(ctx) {
     : row(t('bot.funded'), `${a.split} %`)}
         ${isNum(a.dailyLimitPct)
     ? row(t('bot.tmDay', { p: a.dailyLimitPct }), money(a.dailyFloor), `<em>${Math.round((a.dailyUsed || 0) * 100)} %</em>${bar(a.dailyUsed, danger(a.dailyUsed))}`)
-    : row(t('bot.tmDayNone'), '—')}
+    : isNum(a.dayStopUsd)
+      ? row(t('bot.tmDayStop', { v: money(a.dayStopUsd) }), a.dayStopped ? t('bot.tmDayStopped') : money(a.dayStopFloor), `<em>${Math.round((a.dayStopUsed || 0) * 100)} %</em>${bar(a.dayStopUsed, danger(a.dayStopUsed))}`)
+      : row(t('bot.tmDayNone'), '—')}
+        ${isNum(a.daysLeft) ? row(t('bot.tmWindow'), t('bot.tmDaysLeft', { n: a.daysLeft, m: a.windowDays })) : ''}
         ${row(t(a.trailing ? 'bot.tmMaxT' : 'bot.tmMax', { v: money(a.maxLoss) }), money(a.maxFloor), `<em>${Math.round((a.maxUsed || 0) * 100)} %</em>${bar(a.maxUsed, danger(a.maxUsed))}`)}
         ${a.phase === 'funded'
     ? row(t('bot.tmPayouts'), `${a.payouts?.n || 0}${a.payoutsMax ? ` / ${a.payoutsMax}` : ''}`, `<em>${money(a.payouts?.trader || 0)}</em>`) + (a.maxContracts ? row(t('bot.tmContracts'), `${a.maxContracts} micros`) : '')
