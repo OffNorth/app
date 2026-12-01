@@ -119,6 +119,7 @@ class PositionZones {
     const ts = ch.timeScale();
     const lastL = this.times.length - 1;
     target.useBitmapCoordinateSpace(({ context: g, horizontalPixelRatio: hr, verticalPixelRatio: vr, bitmapSize }) => {
+      const placed = []; // étiquettes déjà dessinées : on n'en superpose pas une autre
       for (const z of this.zones) {
         const l0 = this.logical(z.t0);
         const l1 = z.open ? lastL + 6 : this.logical(z.t1);
@@ -166,6 +167,9 @@ class PositionZones {
             const yy = zone.y === zone.a ? zone.a + 8 * vr : zone.b - 8 * vr;
             const tw = g.measureText(txt).width + 8 * hr;
             if (tw > w - 6 * hr) return; // pas assez de place dans la zone
+            const box = { x: x0 + 3 * hr, y: yy - 7 * vr, w: tw, h: 14 * vr };
+            if (placed.some((q) => box.x < q.x + q.w && q.x < box.x + box.w && box.y < q.y + q.h && q.y < box.y + box.h)) return;
+            placed.push(box);
             g.fillStyle = color; g.fillRect(x0 + 3 * hr, yy - 7 * vr, tw, 14 * vr);
             g.fillStyle = '#ffffff'; g.fillText(txt, x0 + 7 * hr, yy + 0.5 * vr);
           };
@@ -432,12 +436,23 @@ export function createBot(ctx) {
   }
 
   /* ---------- Graphique ---------- */
+  /** Positions regroupées par compte et par sens : { acct, side, n, avg, min, max } (bandeau plus court). */
+  function posGroups(pos) {
+    const g = new Map();
+    for (const p of pos) {
+      const k = `${p.acct}|${p.side}`;
+      const x = g.get(k) || { acct: p.acct, side: p.side, n: 0, sum: 0, min: Infinity, max: -Infinity };
+      x.n++; x.sum += p.entry; x.min = Math.min(x.min, p.entry); x.max = Math.max(x.max, p.entry);
+      g.set(k, x);
+    }
+    return [...g.values()].map((x) => ({ ...x, avg: x.sum / x.n }));
+  }
   function chartBarHTML() {
     const m = st.d?.markets?.find((x) => x.id === st.market);
     const pos = positionsOn(st.market);
     return `<div class="tm-cb">
       <b class="tm-cb-s">${esc(code(st.market))}</b><span class="tm-cb-n">${esc(m?.name || '')}</span><span class="tm-cb-p">${px(m?.price)}</span>
-      ${pos.length ? `<span class="tm-cb-pos">${pos.map((p) => `${esc(p.acct)} ${side(p.side)} @ ${px(p.entry)}`).join(' · ')}</span>` : ''}
+      ${pos.length ? `<span class="tm-cb-pos">${posGroups(pos).map((g) => `${esc(g.acct)} ${g.n > 1 ? `${g.n} × ` : ''}${side(g.side)} @ ${g.n > 1 && g.min !== g.max ? '≈ ' : ''}${px(g.avg)}`).join(' · ')}</span>` : ''}
       <span class="tm-sp"></span>
       <span class="tm-tfs" role="group" aria-label="${t('bot.src')}">${[['tv', t('bot.srcTV')], ['bot', t('bot.srcBot')]].map(([v, l]) => `<button type="button" data-bsrc="${v}" aria-pressed="${srcOf() === v}">${esc(l)}</button>`).join('')}</span>
       <span class="tm-tfs" role="group" aria-label="${t('bot.tf')}">${TFS.map((x) => `<button type="button" data-btf="${x}" aria-pressed="${x === st.tf}">${x}</button>`).join('')}</span>
@@ -559,12 +574,21 @@ export function createBot(ctx) {
     // Trades publiés à l'échelle Yahoo → échelle des bougies affichées (Binance : + écart)
     const S = (v) => (isNum(v) ? v + sh : v);
     const shifted = (x) => (sh ? { ...x, entry: S(x.entry), sl: S(x.sl), sl0: S(x.sl0), tp: S(x.tp), exit: S(x.exit) } : x);
+    // une seule ligne par niveau de prix (positions de plusieurs comptes / stratégies au même prix), titre court ;
+    // le détail (compte, stratégie) reste dans le tableau des positions sous le graphique
+    const levels = new Map();
+    const lvl = (price, kind, color, style, label) => {
+      if (!isNum(price)) return;
+      const k = `${kind}|${price.toPrecision(8)}`;
+      const x = levels.get(k) || { price, color, style, label, n: 0 };
+      x.n++; levels.set(k, x);
+    };
     for (const p of positionsOn(m.id).map(shifted)) {
-      const tag = `${p.acct} ${p.sid}`;
-      add(p.entry, TVC.entry, `${tag} ${t(p.side === 'long' ? 'bot.buy' : 'bot.sell')}`);
-      add(p.sl, DN, `${tag} SL`, 2);
-      if (isNum(p.tp)) add(p.tp, UP, `${tag} TP`, 2);
+      lvl(p.entry, `e${p.side}`, TVC.entry, 0, t(p.side === 'long' ? 'bot.buy' : 'bot.sell'));
+      lvl(p.sl, 'sl', DN, 2, 'SL');
+      lvl(p.tp, 'tp', UP, 2, 'TP');
     }
+    for (const x of levels.values()) add(x.price, x.color, x.n > 1 ? `${x.label} ×${x.n}` : x.label, x.style);
     // Zones rouge (risque : entrée → stop) et verte (objectif : entrée → TP), comme l'outil « position » de TradingView
     const first = data.candles[0][0];
     const paperMode = st.tab === 'paper';
@@ -581,10 +605,20 @@ export function createBot(ctx) {
     for (const x of hist) {
       const win = paperMode ? x.pnlPct >= 0 : x.pnl >= 0;
       if (x.entryT >= first) marks.push({ time: snap(x.entryT), position: x.side === 'long' ? 'belowBar' : 'aboveBar', color: TVC.entry, shape: x.side === 'long' ? 'arrowUp' : 'arrowDown', text: x.sid });
-      marks.push({ time: snap(x.exitT), position: x.side === 'long' ? 'aboveBar' : 'belowBar', color: win ? UP : DN, shape: 'circle', text: paperMode ? ctx.pct(x.pnlPct) : signed(x.pnl) });
+      marks.push({ time: snap(x.exitT), position: x.side === 'long' ? 'aboveBar' : 'belowBar', color: win ? UP : DN, shape: 'circle', text: paperMode ? ctx.pct(x.pnlPct) : signed(x.pnl), val: paperMode ? x.pnlPct : x.pnl });
     }
-    for (const p of open) if (p.entryT >= first) marks.push({ time: snap(p.entryT), position: p.side === 'long' ? 'belowBar' : 'aboveBar', color: TVC.entry, shape: p.side === 'long' ? 'arrowUp' : 'arrowDown', text: `${p.acct} ${p.sid}` });
+    for (const p of open) if (p.entryT >= first) marks.push({ time: snap(p.entryT), position: p.side === 'long' ? 'belowBar' : 'aboveBar', color: TVC.entry, shape: p.side === 'long' ? 'arrowUp' : 'arrowDown', text: p.sid });
     marks.sort((a, b) => a.time - b.time);
+    // repères au même endroit (même bougie, même côté, même forme) réunis : nom de la stratégie s'il est seul, sinon « ×n »
+    const merged = [];
+    for (const k of marks) {
+      const prev = merged.find((y) => y.time === k.time && y.position === k.position && y.shape === k.shape && y.color === k.color);
+      if (!prev) { merged.push({ ...k, n: 1 }); continue; }
+      prev.n++;
+      prev.text = Number.isFinite(prev.val) && Number.isFinite(k.val)
+        ? (prev.val += k.val, paperMode ? ctx.pct(prev.val) : signed(prev.val)) : `×${prev.n}`;
+    }
+    marks.length = 0; marks.push(...merged.map(({ n, val, ...k }) => k));
     if (c.markers) c.markers.setMarkers(marks); else c.markers = c.LWC.createSeriesMarkers(c.series, marks);
     // Zoom automatique sur la position : trade choisi, sinon (nouveau graphique) la dernière position ouverte du marché
     const n = data.candles.length;

@@ -12,8 +12,8 @@ import { createComfort } from './comfort.js';
 import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 70; // à garder égal à VERSION ('v70') dans /sw.js
-const APP_VERSION = `${APP_BUILD} (25/11/2026)`;
+const APP_BUILD = 78; // à garder égal à VERSION ('v78') dans /sw.js
+const APP_VERSION = `${APP_BUILD} (01/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];
 const MACRO_GROUPS = ['commo', 'fx']; // matières premières, devises (dans l'onglet Indices)
