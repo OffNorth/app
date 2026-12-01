@@ -1481,3 +1481,4 @@ main { position: relative; }
 .lm-svg:focus, .lm-svg:focus-visible, .lm-canvas:focus { outline: none; }
 .lm-names { pointer-events: none; } .lm-names text { text-anchor: middle; dominant-baseline: middle; font-family: var(--font); font-weight: 600; letter-spacing: .04em;
   fill: color-mix(in srgb, var(--accent) 45%, var(--muted)); opacity: .8; animation: popIn .3s ease-out; }
+#market-clock { margin-top: 12px; } /* sous les indices */
