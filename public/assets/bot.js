@@ -737,6 +737,51 @@ export function createBot(ctx) {
     return `${tabsHTML()}<div class="tm-scroll">${body}</div>`;
   }
 
+  /* ---------- Tiroir des comptes ---------- */
+  // Compte affiché : 'all' (tous) ou l'id d'un compte ; gardé d'une visite à l'autre
+  const ACCT_KEY = 'marches:botAcct';
+  if (st.acct === undefined) { try { st.acct = localStorage.getItem(ACCT_KEY) || 'all'; } catch { st.acct = 'all'; } }
+  const groupOf = (a) => (a.firm === 'FTMO' ? 'FTMO' : a.firm === 'Lucid' ? 'Lucid' : 'prop');
+  function accountsHTML() {
+    const accts = st.d.accounts;
+    if (st.acct !== 'all' && st.acct !== 'perso' && !accts.some((a) => a.id === st.acct)) st.acct = 'all';
+    const cur = st.acct === 'all' ? t('bot.allAccts') : st.acct === 'perso' ? t('bot.ppTitle') : (() => { const a = accts.find((x) => x.id === st.acct); return `${a.label}`; })();
+    const n = accts.length + (st.d.portfolio ? 1 : 0);
+    const barH = `<div class="tm-acct-bar"><button type="button" class="tm-acct-open" data-adrawer aria-haspopup="dialog">☰ ${esc(t('bot.accounts'))} <i>${n}</i></button><span class="tm-acct-cur">${esc(cur)}</span>${st.acct !== 'all' ? `<button type="button" class="tm-acct-all" data-acct="all">${esc(t('bot.allAccts'))}</button>` : ''}</div>`;
+    const shown = st.acct === 'all' ? accts : accts.filter((a) => a.id === st.acct);
+    const cards = shown.map(accountHTML).join('') + (st.d.portfolio && (st.acct === 'all' || st.acct === 'perso') ? portfolioHTML(st.d.portfolio) : '');
+    return barH + (cards || `<p class="tm-empty">${t('bot.noAcct')}</p>`);
+  }
+  function drawerHTML() {
+    let d = st.el.querySelector('#bot-drawer');
+    if (!d) { d = document.createElement('div'); d.id = 'bot-drawer'; d.className = 'tm-drawer'; st.el.querySelector('#bot-body').appendChild(d); }
+    d.hidden = !st.drawer;
+    if (!st.drawer) { d.innerHTML = ''; return; }
+    const row = (a) => {
+      const ret = ((a.equity / a.capital) - 1) * 100;
+      const prog = isNum(a.progress) && a.phase !== 'funded' ? Math.round(Math.min(1, Math.max(0, a.progress)) * 100) : null;
+      const used = Math.round(Math.max(0, a.maxUsed || 0) * 100);
+      const phase = a.phase === 'funded' ? t('bot.funded') : t('bot.attempt', { n: a.attempt });
+      return `<button type="button" class="tm-drow${st.acct === a.id ? ' on' : ''}" data-acct="${esc(a.id)}" aria-pressed="${st.acct === a.id}">
+        <span class="tm-drow-h">${firm(a)}<b>${esc(a.label)}</b><span class="tm-drow-v">${money(a.equity)} <i class="${cls(ret)}">${ctx.pct(ret)}</i></span></span>
+        <span class="tm-drow-m">${esc(phase)}${prog !== null ? ` · ${t('bot.tmTarget', { p: a.targetPct })} ${prog} %` : ''} · ${t('bot.drawerMax')} ${used} %${a.open.length ? ` · ${a.open.length} pos` : ''}</span>
+        ${prog !== null ? `<span class="tm-drow-bars">${bar(prog / 100, 'up')}${bar(used / 100, used > 60 ? 'dn' : used > 30 ? 'wn' : 'up')}</span>` : ''}
+      </button>`;
+    };
+    const groups = [['FTMO', 'FTMO'], ['Lucid', 'Lucid'], ['prop', t('bot.drawerProp')]];
+    const list = groups.map(([g, title]) => {
+      const xs = st.d.accounts.filter((a) => groupOf(a) === g);
+      return xs.length ? `<div class="tm-dgrp">${esc(title)}</div>${xs.map(row).join('')}` : '';
+    }).join('');
+    const perso = st.d.portfolio ? `<div class="tm-dgrp">${esc(t('bot.ppTitle'))}</div><button type="button" class="tm-drow${st.acct === 'perso' ? ' on' : ''}" data-acct="perso"><span class="tm-drow-h"><span class="tm-firm tm-firm-perso">PERSO</span><b>${esc(t('bot.ppTitle'))}</b></span></button>` : '';
+    d.innerHTML = `<div class="tm-drawer-bg" data-dclose></div>
+      <div class="tm-drawer-panel" role="dialog" aria-modal="true" aria-label="${esc(t('bot.accounts'))}">
+        <div class="tm-drawer-h"><b>${esc(t('bot.accounts'))}</b><button type="button" class="tm-drawer-x" data-dclose aria-label="${esc(t('bot.acctsClose'))}">✕</button></div>
+        <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0)}</span></span></button>
+        ${list}${perso}
+      </div>`;
+  }
+
   /* ---------- Rendu ---------- */
   function fill() {
     const el = st.el;
@@ -761,7 +806,8 @@ export function createBot(ctx) {
     body.querySelector('#bot-status').innerHTML = statusHTML();
     body.querySelector('#bot-watch').innerHTML = watchHTML();
     body.querySelector('#bot-cbar').innerHTML = chartBarHTML();
-    body.querySelector('#bot-accts').innerHTML = (st.d.accounts.map(accountHTML).join('') + (st.d.portfolio ? portfolioHTML(st.d.portfolio) : '')) || `<p class="tm-empty">${t('bot.noAcct')}</p>`;
+    body.querySelector('#bot-accts').innerHTML = accountsHTML();
+    drawerHTML();
     const sc = body.querySelector('.tm-scroll')?.scrollTop || 0; // garder la position dans le tableau
     body.querySelector('#bot-blot').innerHTML = blotterHTML();
     const scroller = body.querySelector('.tm-scroll'); if (scroller) scroller.scrollTop = sc;
@@ -781,6 +827,17 @@ export function createBot(ctx) {
     fill();
     el.onclick = (e) => {
       if (e.target.closest('[data-pine]')) { openPine(); return; }
+      if (e.target.closest('[data-adrawer]')) { st.drawer = true; drawerHTML(); st.el.querySelector('.tm-drawer-x')?.focus(); return; }
+      if (e.target.closest('[data-dclose]')) { st.drawer = false; drawerHTML(); st.el.querySelector('[data-adrawer]')?.focus(); return; }
+      const ac = e.target.closest('[data-acct]');
+      if (ac) {
+        st.acct = ac.dataset.acct; st.drawer = false;
+        try { localStorage.setItem(ACCT_KEY, st.acct); } catch { /* stockage indisponible */ }
+        el.querySelector('#bot-accts').innerHTML = accountsHTML();
+        drawerHTML(); drawCurves(el.querySelector('#bot-body'));
+        el.querySelector('#bot-accts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
       const b = e.target.closest('[data-bmk],[data-btf],[data-bsrc],[data-mk],[data-tab2],[data-more]');
       if (!b) return;
       if (b.dataset.tab2) {
@@ -809,6 +866,7 @@ export function createBot(ctx) {
       st.chart?.chart?.remove(); st.chart = null;
       fill();
     };
+    el.onkeydown = (e) => { if (e.key === 'Escape' && st.drawer) { st.drawer = false; drawerHTML(); } };
     load(fill);
     clearInterval(st.timer);
     let n = 0;

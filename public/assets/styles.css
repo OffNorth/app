@@ -1001,9 +1001,38 @@ body.tv .ticker { display: none; }
 
 /* Comptes */
 .tm-side { display: grid; grid-template-columns: 1fr; gap: 1px; background: var(--tm-line); }
+/* Tiroir des comptes */
+.tm-acct-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--tm-bg1); min-width: 0; }
+.tm-acct-open { font: 600 12px var(--tm-mono); color: var(--tm-hi); background: var(--tm-bg2); border: 1px solid var(--tm-line); padding: 6px 10px; cursor: pointer; }
+.tm-acct-open i { font-style: normal; color: var(--tm-mut); margin-left: 4px; }
+.tm-acct-cur { flex: 1; min-width: 0; font-size: 12px; color: var(--tm-mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-acct-all { font: 11px var(--tm-mono); color: var(--tm-mut); background: none; border: 1px solid var(--tm-line); padding: 4px 8px; cursor: pointer; }
+.tm-drawer[hidden] { display: none; }
+.tm-drawer { position: fixed; inset: 0; z-index: 60; }
+.tm-drawer-bg { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); }
+.tm-drawer-panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(420px, 100%); background: var(--tm-bg1); border-left: 1px solid var(--tm-line); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; animation: tm-dr .18s ease-out; }
+@keyframes tm-dr { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+@media (max-width: 720px) {
+  .tm-drawer-panel { top: auto; left: 0; width: 100%; max-height: 82vh; border-left: 0; border-top: 1px solid var(--tm-line); border-radius: 12px 12px 0 0; animation-name: tm-du; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  @keyframes tm-du { from { transform: translateY(32px); opacity: .6; } to { transform: none; opacity: 1; } }
+}
+@media (prefers-reduced-motion: reduce) { .tm-drawer-panel { animation: none; } }
+.tm-drawer-h { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--tm-bg1); border-bottom: 1px solid var(--tm-line); z-index: 1; }
+.tm-drawer-x { background: none; border: 0; color: var(--tm-hi); font-size: 18px; width: 36px; height: 36px; cursor: pointer; }
+.tm-dgrp { padding: 10px 14px 4px; font: 600 10.5px var(--tm-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--tm-mut); }
+.tm-drow { display: grid; gap: 4px; width: 100%; text-align: left; padding: 10px 14px; background: none; border: 0; border-bottom: 1px solid var(--tm-line); color: inherit; cursor: pointer; min-height: 44px; }
+.tm-drow:hover { background: var(--tm-bg2); }
+.tm-drow.on { background: var(--tm-bg2); box-shadow: inset 3px 0 0 var(--tm-hi); }
+.tm-drow-h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tm-drow-h b { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-drow-v { font: 12px var(--tm-mono); white-space: nowrap; }
+.tm-drow-v i { font-style: normal; margin-left: 4px; }
+.tm-drow-m { font-size: 11px; color: var(--tm-mut); }
+.tm-drow-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tm-acct { background: var(--tm-bg1); min-width: 0; }
 .tm-firm { font-family: var(--tm-mono); font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 1px 5px; color: #9ec2ff; border: 1px solid #284a7a; background: #0e1a2b; }
-.tm-firm-lucid, .tm-firm-lucid2, .tm-firm-lucid3, .tm-firm-lucidf { color: #ff9ecf; border-color: #7a3a5e; background: #2b1220; }
+.tm-firm-lucid, .tm-firm-lucid2, .tm-firm-lucid3, .tm-firm-lucid4, .tm-firm-lucid5, .tm-firm-lucid6, .tm-firm-lucidf { color: #ff9ecf; border-color: #7a3a5e; background: #2b1220; }
+.tm-firm-bulenox, .tm-firm-topstep, .tm-firm-apex, .tm-firm-tradeify, .tm-firm-mffu { color: #ffc58a; border-color: #7a5428; background: #2b1d0e; }
 .tm-firm-perso { color: #8fe0b8; border-color: #2a5a44; background: #0e2018; }
 .tm-eq { display: flex; align-items: baseline; gap: 10px; padding: 8px 10px 4px; font-family: var(--tm-mono); }
 .tm-eq b { font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
