@@ -925,7 +925,7 @@ body.tv .ticker { display: none; }
    Angles droits, filets de 1 px, chiffres en chasse fixe, couleurs sobres (toujours sombre, comme un terminal). */
 .tm {
   --tm-bg0: #07090c; --tm-bg1: #0d1116; --tm-bg2: #131920; --tm-line: #1c232b; --tm-grid: #141a20;
-  --tm-txt: #c7d0d9; --tm-mut: #6b7785; --tm-hi: #eef2f6;
+  --tm-txt: #c7d0d9; --tm-mut: #8794a3; --tm-hi: #eef2f6;
   --tm-up: #2ebd85; --tm-dn: #f6465d; --tm-wn: #e0a526; --tm-acc: #b197fc; --tm-blue: #4c8dff;
   --tm-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --tm-sans: "Inter", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
@@ -1350,9 +1350,9 @@ main { position: relative; }
 .btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); box-shadow: 0 0 18px -6px var(--glow); }
 
 /* Entrées : chaque onglet arrive en fondu, ses panneaux l'un après l'autre */
-.view:not([hidden]) { animation: viewIn .45s cubic-bezier(.2, .8, .2, 1) both; }
+.view:not([hidden]) { animation: viewIn .45s cubic-bezier(.2, .8, .2, 1) backwards; } /* « backwards » : pas de transformation laissée sur la vue (sinon les éléments fixes — tiroir, plein écran — se placent par rapport à elle) */
 @keyframes viewIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.home > * { animation: cardIn .55s cubic-bezier(.2, .8, .2, 1) both; }
+.home > * { animation: cardIn .55s cubic-bezier(.2, .8, .2, 1) backwards; }
 .home > :nth-child(1) { animation-delay: .05s; } .home > :nth-child(2) { animation-delay: .1s; } .home > :nth-child(3) { animation-delay: .15s; }
 .home > :nth-child(4) { animation-delay: .2s; } .home > :nth-child(5) { animation-delay: .25s; } .home > :nth-child(6) { animation-delay: .3s; }
 .home > :nth-child(n+7) { animation-delay: .35s; }
@@ -1362,7 +1362,7 @@ main { position: relative; }
 /* ---------- Carte du monde en direct ---------- */
 .livemap { position: relative; margin: 0 0 8px; border: 1px solid var(--border); background:
   radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%), var(--glass);
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); overflow: hidden; animation: cardIn .6s cubic-bezier(.2, .8, .2, 1) both; }
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); overflow: hidden; animation: cardIn .6s cubic-bezier(.2, .8, .2, 1) backwards; }
 .livemap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--accent) 7%, transparent) 50%, transparent 100%);
   height: 30%; animation: scan 7s linear infinite; opacity: .6; }
 @keyframes scan { from { transform: translateY(-100%); } to { transform: translateY(420%); } }

@@ -41,8 +41,6 @@ function metalsOpen(t) {
   if (p.weekday === 'Fri') return h < 17;
   return h !== 17;
 }
-// Binance n'autorise pas la lecture directe depuis un site web (CORS) : toujours le relais du site (/api/bn, serveur en Europe)
-let bnDirect = false;
 async function getJSONTimeout(url, ms) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
@@ -55,14 +53,8 @@ async function getJSONTimeout(url, ms) {
     clearTimeout(timer);
   }
 }
-async function binanceRows(sym, tf) {
-  if (bnDirect) {
-    const rows = await getJSONTimeout(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=1000`, 5000);
-    if (Array.isArray(rows)) return rows;
-    bnDirect = false;
-  }
-  return getJSONTimeout(`/api/bn?symbol=${sym}&interval=${tf}`, 8000);
-}
+// Binance n'autorise pas la lecture directe depuis un site web (CORS) : toujours le relais du site (/api/bn, serveur en Europe)
+function binanceRows(sym, tf) { return getJSONTimeout(`/api/bn?symbol=${sym}&interval=${tf}`, 8000); }
 async function binanceCandles(id, tf, yahoo, botBasis) {
   const sym = BN_SYM[id];
   if (!sym || tf === '1d') return null;
@@ -282,6 +274,28 @@ const cssVar = (el, n, d) => (el && getComputedStyle(el).getPropertyValue(n).tri
 
 export function createBot(ctx) {
   const { t, esc, isNum, ND } = ctx;
+  /** Textes envoyés par le bot (anglais ou français) → langue du site. */
+  function trReason(r) {
+    const s = String(r || '').toLowerCase();
+    if (!s) return '';
+    if (s.startsWith('trailing stop') || s.startsWith('stop suiveur')) return t('bot.rTrail');
+    if (s.startsWith('stop loss')) return t('bot.rSl');
+    if (s.startsWith('take profit')) return t('bot.rTp');
+    if (s.startsWith('exit signal') || s.startsWith('signal de sortie')) return t('bot.rExit');
+    return r;
+  }
+  function trProgram(p) {
+    const s = String(p || '');
+    if (s === '1-step challenge') return t('bot.p1step');
+    const m = s.match(/^(.+) (evaluation|funded)$/);
+    if (m) return t(m[2] === 'funded' ? 'bot.pFunded' : 'bot.pEval', { f: m[1] });
+    return s;
+  }
+  function trAdapt(a) {
+    const s = String(a || '').replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '');
+    const m = s.match(/AI v(\d+).*last review on (.+)$/);
+    return m ? t('bot.adapt', { v: m[1], d: m[2] }) : s;
+  }
   const st = { d: null, at: 0, err: false, loading: false, market: null, tf: '1m', timer: null, chart: null, el: null, tab: 'pos', shown: PAGE, focus: null, curves: {}, src: readSrc() };
   const cls = (v) => (!isNum(v) || Math.abs(v) < 0.5 ? '' : v > 0 ? 'up' : 'dn');
   const money = (v) => (isNum(v) ? ctx.money(v) : ND);
@@ -353,7 +367,7 @@ export function createBot(ctx) {
   function accountHTML(a) {
     const ret = ((a.equity / a.capital) - 1) * 100;
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
-    const phase = a.phase === 'funded' ? t('bot.funded') : `${esc(a.program)} · ${t('bot.attempt', { n: a.attempt })}`;
+    const phase = a.phase === 'funded' ? t('bot.funded') : `${esc(trProgram(a.program))} · ${t('bot.attempt', { n: a.attempt })}`;
     const row = (k, v, extra = '') => `<div class="tm-kv"><span>${k}</span><b>${v}</b>${extra}</div>`;
     return `<section class="tm-acct">
       <div class="tm-ph">${firm(a)}<span class="tm-ph-t">${esc(a.label)}</span><span class="tm-ph-m">${phase}</span></div>
@@ -777,7 +791,7 @@ export function createBot(ctx) {
         ${!paperMode && (st.hacct || 'all') === 'all' ? `<td>${esc(x.acct || '')}</td>` : ''}${paperMode ? '' : `<td>${isNum(x.attempt) ? `#${x.attempt}` : '—'}</td>`}<td><b>${esc(code(x.market))}</b></td><td title="${esc(x.name || '')}">${esc(x.sid)}</td>
         <td><span class="tm-dir">${esc(t(x.side === 'long' ? 'bot.buy' : 'bot.sell'))}</span></td><td class="r">${px(x.entry)}</td><td class="r">${px(x.exit)}</td>
         <td class="r ${cls(paperMode ? x.pnlPct * 100 : x.pnl)}"><b>${paperMode ? ctx.pct(x.pnlPct) : signed(x.pnl)}</b></td>
-        <td class="r">${!paperMode && isNum(x.risk) && x.risk > 0 ? (x.pnl / x.risk).toFixed(2) : '—'}</td><td class="tm-why">${esc(x.reason || '')}</td></tr>`; }).join('')}</tbody></table>
+        <td class="r">${!paperMode && isNum(x.risk) && x.risk > 0 ? (x.pnl / x.risk).toFixed(2) : '—'}</td><td class="tm-why">${esc(trReason(x.reason))}</td></tr>`; }).join('')}</tbody></table>
       ${rows.length > st.shown ? `<button type="button" class="tm-more" data-more>${t('bot.more', { n: Math.min(PAGE, rows.length - st.shown), r: rows.length - st.shown })}</button>` : ''}`;
   }
   function aiTable() {
@@ -863,7 +877,7 @@ export function createBot(ctx) {
           <div class="tm-legend" id="bot-legend">${t('bot.legend')}</div></section>
         <aside class="tm-side" id="bot-accts"></aside>
         <section class="tm-panel tm-blot" id="bot-blot"></section>
-        <div class="tm-foot">${t('bot.disclosure')}${st.d.adapt ? ` · ${esc(String(st.d.adapt).replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, ''))}` : ''}</div>
+        <div class="tm-foot">${t('bot.disclosure')}${st.d.adapt ? ` · ${esc(trAdapt(st.d.adapt))}` : ''}</div>
       </div>`;
     }
     body.querySelector('#bot-status').innerHTML = statusHTML();

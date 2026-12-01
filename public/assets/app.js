@@ -13,7 +13,7 @@ import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 import { createLiveMap } from './livemap.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 96; // à garder égal à VERSION ('v96') dans /sw.js
+const APP_BUILD = 97; // à garder égal à VERSION ('v97') dans /sw.js
 const APP_VERSION = `${APP_BUILD} (01/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];

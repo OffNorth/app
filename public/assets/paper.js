@@ -675,7 +675,7 @@ export function createPaper(ctx) {
     if (!sync) {
       return `<section class="card pt-sync"><h2>${t('sync.title')}</h2><p>${t('sync.pitch')}</p>
         <div class="pt-top-actions"><button type="button" class="btn btn-primary" data-sync="on">${t('sync.enable')}</button></div>
-        <div class="pt-join"><div class="alert-input"><input id="pt-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${esc(t('sync.codePh'))}"></div>
+        <div class="pt-join"><div class="alert-input"><input id="pt-code" type="text" aria-label="${esc(t('sync.codePh'))}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${esc(t('sync.codePh'))}"></div>
           <button type="button" class="btn" data-sync="join">${t('sync.join')}</button></div>
         <p class="consent-small">${t('sync.privacy', { link: `<a href="${ctx.legalPrefix()}/confidentialite.html#demo">${t('alert.privacy')}</a>` })}</p></section>`;
     }
