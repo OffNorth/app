@@ -145,8 +145,9 @@ class PositionZones {
         };
         // Stop du côté de la perte seulement (anciens trades : le stop publié peut avoir suivi le cours au-delà de l'entrée)
         const slOk = Number.isFinite(z.sl) && (long ? z.sl < z.entry : z.sl > z.entry);
-        const red = slOk ? box(z.sl, 'rgba(242, 54, 69, 0.20)', 'rgba(242, 54, 69, 0.85)') : null;
-        const green = tp != null ? box(tp, 'rgba(8, 153, 129, 0.20)', 'rgba(8, 153, 129, 0.85)') : null;
+        const fa = z.alpha ?? 0.2, la = z.lineAlpha ?? 0.85;
+        const red = slOk ? box(z.sl, `rgba(242, 54, 69, ${fa})`, `rgba(242, 54, 69, ${la})`) : null;
+        const green = tp != null ? box(tp, `rgba(8, 153, 129, ${fa})`, `rgba(8, 153, 129, ${la})`) : null;
         // Ligne d'entrée
         g.fillStyle = 'rgba(178, 181, 190, 0.9)'; g.fillRect(x0, Math.round(yE * vr), x1 - x0, Math.max(1, Math.round(vr)));
         // Trajet entrée → sortie (pointillé)
@@ -598,8 +599,25 @@ export function createBot(ctx) {
     const hist = histRows().filter((y) => y.market === m.id && y.exitT >= first).map(shifted);
     const open = positionsOn(m.id).map(shifted);
     const zl = [];
-    for (const x of hist) zl.push({ side: x.side, entry: x.entry, sl: x.sl0 ?? x.sl, tp: x.tp, exit: x.exit, t0: local(x.entryT), t1: local(x.exitT), win: paperMode ? x.pnlPct >= 0 : x.pnl >= 0 });
-    for (const p of open) zl.push({ side: p.side, entry: p.entry, sl: p.sl0 ?? p.sl, tp: p.tp, exit: null, t0: local(p.entryT), t1: null, open: true, label: `${p.acct} ${p.sid}` });
+    const seenH = new Set(); // même trade fermé sur plusieurs comptes : une seule zone
+    for (const x of hist) {
+      const k = [x.side, x.entry, x.sl0 ?? x.sl, x.tp, x.exit, x.entryT, x.exitT].map((v) => (isNum(v) ? Number(v).toPrecision(8) : String(v))).join('|');
+      if (seenH.has(k)) continue;
+      seenH.add(k);
+      zl.push({ side: x.side, entry: x.entry, sl: x.sl0 ?? x.sl, tp: x.tp, exit: x.exit, t0: local(x.entryT), t1: local(x.exitT), win: paperMode ? x.pnlPct >= 0 : x.pnl >= 0 });
+    }
+    // positions ouvertes : une seule zone par position identique (même trade copié sur plusieurs comptes), et des zones
+    // d'autant plus transparentes qu'elles sont nombreuses (sinon leur superposition devient un aplat rouge / vert vif)
+    const seenZ = new Set();
+    const openZ = [];
+    for (const p of open) {
+      const k = [p.side, p.entry, p.sl0 ?? p.sl, p.tp, p.entryT].map((v) => (isNum(v) ? Number(v).toPrecision(8) : String(v))).join('|');
+      if (seenZ.has(k)) continue;
+      seenZ.add(k);
+      openZ.push({ side: p.side, entry: p.entry, sl: p.sl0 ?? p.sl, tp: p.tp, exit: null, t0: local(p.entryT), t1: null, open: true, label: `${p.acct} ${p.sid}` });
+    }
+    const fade = Math.max(0.035, 0.2 / Math.max(1, openZ.length));
+    for (const z of openZ) zl.push({ ...z, alpha: fade, lineAlpha: openZ.length > 2 ? 0.55 : 0.85 });
     c.zones.set(zl, c.bars.map((b) => b.time), TF_SEC[st.tf]);
     // Repères : entrée (flèche) et sortie (résultat)
     const sec = TF_SEC[st.tf];
