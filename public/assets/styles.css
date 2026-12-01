@@ -724,6 +724,7 @@ li:first-child > .mv-row { border-top: 0; }
   :root { --rail-w: 92px; }
   body:not(.doc) .topbar, body:not(.doc) main { margin-left: var(--rail-w); }
   body:not(.doc) main { max-width: 1320px; padding: 16px 28px 40px; margin-right: auto; }
+  body.wide-view:not(.doc) main { max-width: none; } /* onglet Bot : graphique sur toute la largeur */
   body:not(.doc) .topbar { padding-left: 28px; padding-right: 28px; }
   .tabbar {
     top: 0; bottom: 0; right: auto; width: var(--rail-w);
@@ -1098,6 +1099,11 @@ body.tv .ticker { display: none; }
   .tm-side .tm-acct-bar { position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--tm-line); }
   .tm-main, .tm-blot, .tm-watch { align-self: start; }
   .tm-scroll { max-height: 360px; }
+}
+/* Grand écran : colonnes un peu plus larges */
+@media (min-width: 1600px) {
+  .tm-grid { grid-template-columns: 230px minmax(0, 1fr) 360px; }
+  .tm-chart { height: clamp(420px, 58vh, 680px); }
 }
 /* Tablette : comptes côte à côte */
 @media (min-width: 640px) and (max-width: 1099px) {
