@@ -942,7 +942,7 @@ body.tv .ticker { display: none; }
 .tm-grid {
   display: grid; gap: 1px; background: var(--tm-line);
   grid-template-columns: 1fr;
-  grid-template-areas: "status" "watch" "main" "accts" "blot" "foot";
+  grid-template-areas: "status" "watch" "main" "blot" "accts" "foot"; /* téléphone : historique juste sous le graphique */
 }
 .tm-status { grid-area: status; } .tm-watch { grid-area: watch; } .tm-main { grid-area: main; }
 .tm-side { grid-area: accts; } .tm-blot { grid-area: blot; } .tm-foot { grid-area: foot; }
@@ -1001,6 +1001,12 @@ body.tv .ticker { display: none; }
 
 /* Comptes */
 .tm-side { display: grid; grid-template-columns: 1fr; gap: 1px; background: var(--tm-line); }
+/* Historique : arrivée sous l'en-tête du site (bouton « Historique »), puces de choix du compte */
+.tm-blot, #bot-accts { scroll-margin-top: 130px; }
+.tm-hchips { display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--tm-line); }
+.tm-hchips::-webkit-scrollbar { display: none; }
+.tm-hchips button { flex: none; font: 11px var(--tm-mono); color: var(--tm-mut); border: 1px solid var(--tm-line); padding: 4px 9px; white-space: nowrap; min-height: 28px; }
+.tm-hchips button[aria-pressed="true"] { color: var(--tm-bg0, #000); background: var(--tm-hi); border-color: var(--tm-hi); }
 /* Tiroir des comptes */
 .tm-acct-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--tm-bg1); min-width: 0; }
 .tm-acct-open { font: 600 12px var(--tm-mono); color: var(--tm-hi); background: var(--tm-bg2); border: 1px solid var(--tm-line); padding: 6px 10px; cursor: pointer; }

@@ -325,7 +325,7 @@ export function createBot(ctx) {
       <span class="tm-k">${t('bot.tmOpen')}</span><span class="tm-v">${allOpen().length}</span>
       <span class="tm-k">${t('bot.tmUnreal')}</span><span class="tm-v ${cls(pnl)}">${signed(pnl)}</span>
       ${st.d?.version ? `<span class="tm-k">${t('bot.tmVer')}</span><span class="tm-v">${esc(String(st.d.version).slice(0, 7))}</span>` : ''}
-      <span class="tm-sp"></span><a class="tm-tv tm-pdf" href="/docs/strategies-bot.pdf" target="_blank" rel="noopener" title="${esc(t('bot.pdf'))}">📄 PDF</a><a class="tm-tv tm-pdf" href="/docs/weekly-latest.pdf" target="_blank" rel="noopener" title="${esc(t('bot.weekly'))}">📊 ${esc(t('bot.weeklyShort'))}</a><span class="tm-sim">${t('bot.tmSim')}</span>
+      <span class="tm-sp"></span><button type="button" class="tm-tv tm-pdf" data-jumphist>🧾 ${esc(t('bot.tmTabHist'))}</button><a class="tm-tv tm-pdf" href="/docs/strategies-bot.pdf" target="_blank" rel="noopener" title="${esc(t('bot.pdf'))}">📄 PDF</a><a class="tm-tv tm-pdf" href="/docs/weekly-latest.pdf" target="_blank" rel="noopener" title="${esc(t('bot.weekly'))}">📊 ${esc(t('bot.weeklyShort'))}</a><span class="tm-sim">${t('bot.tmSim')}</span>
     </div>`;
   }
 
@@ -699,17 +699,22 @@ export function createBot(ctx) {
   function histRows() {
     if (!st.d) return [];
     if (st.tab === 'paper') return [...(st.d.paper || [])].sort((p, q) => q.exitT - p.exitT);
-    const id = st.tab.startsWith('hist-') ? st.tab.slice(5) : 'ftmo'; // ftmo, lucid ou lucidf (compte Lucid financé à part)
-    const a = st.d.accounts.find((x) => x.id === id) || st.d.accounts[0];
-    if (!a) return [];
-    return [...a.closed.map((x) => ({ ...x, attempt: a.attempt })), ...(a.archive || [])].sort((p, q) => q.exitT - p.exitT);
+    // historique d'un compte (puces au-dessus du tableau) ou de tous les comptes ensemble ('all')
+    const hid = st.tab.startsWith('hist-') ? st.tab.slice(5) : st.hacct || 'all';
+    const accs = hid === 'all' ? st.d.accounts : st.d.accounts.filter((x) => x.id === hid);
+    return accs.flatMap((a) => [...a.closed.map((x) => ({ ...x, attempt: a.attempt })), ...(a.archive || [])].map((x) => ({ ...x, acct: acctName(a) })))
+      .sort((p, q) => q.exitT - p.exitT);
   }
   function tabsHTML() {
     const refused = st.d?.accounts?.find((a) => a.refused)?.refused;
-    const tabs = [['pos', `${t('bot.tmTabPos')} <i>${allOpen().length}</i>`],
-      ...(st.d?.accounts || []).map((a) => [`hist-${a.id}`, `${t('bot.tmTabHist')} ${esc(acctName(a))}`]),
+    const tabs = [['pos', `${t('bot.tmTabPos')} <i>${allOpen().length}</i>`], ['hist', t('bot.tmTabHist')],
       ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
-    return `<div class="tm-tabs" role="tablist">${tabs.map(([v, txt]) => `<button type="button" role="tab" data-tab2="${v}" aria-selected="${st.tab === v}">${txt}</button>`).join('')}</div>`;
+    const tabRow = `<div class="tm-tabs" role="tablist">${tabs.map(([v, txt]) => `<button type="button" role="tab" data-tab2="${v}" aria-selected="${st.tab === v}">${txt}</button>`).join('')}</div>`;
+    if (st.tab !== 'hist') return tabRow;
+    // puces : tous les comptes, ou un seul
+    const cur = st.hacct || 'all';
+    const chips = [['all', t('bot.allAccts')], ...(st.d?.accounts || []).map((a) => [a.id, acctName(a)])];
+    return tabRow + `<div class="tm-hchips" role="group" aria-label="${esc(t('bot.acct'))}">${chips.map(([v, txt]) => `<button type="button" data-hacct="${esc(v)}" aria-pressed="${cur === v}">${esc(txt)}</button>`).join('')}</div>`;
   }
   function posTable() {
     const rows = allOpen();
@@ -733,9 +738,9 @@ export function createBot(ctx) {
       : t('bot.sumAcct', { n: rows.length, w: Math.round((wins / rows.length) * 100), v: signed(total) });
     const shown = rows.slice(0, st.shown);
     return `<div class="tm-sum">${sum}${paperMode ? ` · ${t('bot.paperNote')}` : ''}</div>
-      <table class="tm-t"><thead><tr><th>${t('bot.tmClosed')}</th>${paperMode ? '' : `<th>${t('bot.challenge')}</th>`}<th>${t('bot.market')}</th><th>${t('bot.strat')}</th><th>${t('bot.side')}</th><th class="r">${t('bot.entry')}</th><th class="r">${t('bot.tmExit')}</th><th class="r">${t('bot.result')}</th><th class="r">R</th><th>${t('bot.why')}</th></tr></thead><tbody>
+      <table class="tm-t"><thead><tr><th>${t('bot.tmClosed')}</th>${!paperMode && (st.hacct || 'all') === 'all' ? `<th>${t('bot.acct')}</th>` : ''}${paperMode ? '' : `<th>${t('bot.challenge')}</th>`}<th>${t('bot.market')}</th><th>${t('bot.strat')}</th><th>${t('bot.side')}</th><th class="r">${t('bot.entry')}</th><th class="r">${t('bot.tmExit')}</th><th class="r">${t('bot.result')}</th><th class="r">R</th><th>${t('bot.why')}</th></tr></thead><tbody>
       ${shown.map((x) => { const v = val(x); const wl = v > 0 ? 'tm-win' : v < 0 ? 'tm-loss' : ''; return `<tr data-mk="${esc(x.market)}" data-te="${x.entryT}" data-tx="${x.exitT}" class="tm-click ${wl}"><td>${hhmm(x.exitT)}</td>
-        ${paperMode ? '' : `<td>${isNum(x.attempt) ? `#${x.attempt}` : '—'}</td>`}<td><b>${esc(code(x.market))}</b></td><td title="${esc(x.name || '')}">${esc(x.sid)}</td>
+        ${!paperMode && (st.hacct || 'all') === 'all' ? `<td>${esc(x.acct || '')}</td>` : ''}${paperMode ? '' : `<td>${isNum(x.attempt) ? `#${x.attempt}` : '—'}</td>`}<td><b>${esc(code(x.market))}</b></td><td title="${esc(x.name || '')}">${esc(x.sid)}</td>
         <td><span class="tm-dir">${esc(t(x.side === 'long' ? 'bot.buy' : 'bot.sell'))}</span></td><td class="r">${px(x.entry)}</td><td class="r">${px(x.exit)}</td>
         <td class="r ${cls(paperMode ? x.pnlPct * 100 : x.pnl)}"><b>${paperMode ? ctx.pct(x.pnlPct) : signed(x.pnl)}</b></td>
         <td class="r">${!paperMode && isNum(x.risk) && x.risk > 0 ? (x.pnl / x.risk).toFixed(2) : '—'}</td><td class="tm-why">${esc(x.reason || '')}</td></tr>`; }).join('')}</tbody></table>
@@ -845,6 +850,14 @@ export function createBot(ctx) {
     fill();
     el.onclick = (e) => {
       if (e.target.closest('[data-pine]')) { openPine(); return; }
+      if (e.target.closest('[data-jumphist]')) {
+        st.tab = 'hist'; st.shown = PAGE;
+        el.querySelector('#bot-blot').innerHTML = blotterHTML(); drawChart();
+        el.querySelector('#bot-blot')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      const hc = e.target.closest('[data-hacct]');
+      if (hc) { st.hacct = hc.dataset.hacct; st.shown = PAGE; el.querySelector('#bot-blot').innerHTML = blotterHTML(); drawChart(); return; }
       if (e.target.closest('[data-adrawer]')) { st.drawer = true; drawerHTML(); st.el.querySelector('.tm-drawer-x')?.focus(); return; }
       if (e.target.closest('[data-dclose]')) { st.drawer = false; drawerHTML(); st.el.querySelector('[data-adrawer]')?.focus(); return; }
       const ac = e.target.closest('[data-acct]');
