@@ -10,6 +10,7 @@ const TFS = ['1m', '5m', '15m', '1h', '1d'];
 const TF_SEC = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '1d': 86400 };
 const TV_TF = { '1m': '1', '5m': '5', '15m': '15', '1h': '60', '1d': 'D' };
 const SRC_KEY = 'marches:botChart';
+const ZONES_KEY = 'marches:botZones'; // zones des trades sur le graphique : récentes, toutes ou aucune
 const readSrc = () => { try { return localStorage.getItem(SRC_KEY) === 'tv' ? 'tv' : 'bot'; } catch { return 'bot'; } };
 const TV = { gold: 'COMEX:GC1!', nas100: 'NASDAQ:NDX', spx: 'SP:SPX', eurusd: 'FX:EURUSD', silver: 'COMEX:SI1!', dow: 'DJ:DJI', russell: 'TVC:RUT', nasx: 'CME_MINI:NQ1!', sol: 'BINANCE:SOLUSDT.P',
   tlt: 'NASDAQ:TLT', googl: 'NASDAQ:GOOGL', pltr: 'NASDAQ:PLTR', lly: 'NYSE:LLY', ba: 'NYSE:BA' };
@@ -472,6 +473,7 @@ export function createBot(ctx) {
     }
     return [...g.values()].map((x) => ({ ...x, avg: x.sum / x.n }));
   }
+  function zmode() { if (!st.zmode) { try { st.zmode = localStorage.getItem(ZONES_KEY) || 'recent'; } catch { st.zmode = 'recent'; } } return st.zmode; }
   function chartBarHTML() {
     const m = st.d?.markets?.find((x) => x.id === st.market);
     const pos = positionsOn(st.market);
@@ -481,7 +483,9 @@ export function createBot(ctx) {
       <span class="tm-sp"></span>
       <span class="tm-tfs" role="group" aria-label="${t('bot.src')}">${[['tv', t('bot.srcTV')], ['bot', t('bot.srcBot')]].map(([v, l]) => `<button type="button" data-bsrc="${v}" aria-pressed="${srcOf() === v}">${esc(l)}</button>`).join('')}</span>
       <span class="tm-tfs" role="group" aria-label="${t('bot.tf')}">${TFS.map((x) => `<button type="button" data-btf="${x}" aria-pressed="${x === st.tf}">${x}</button>`).join('')}</span>
+      ${srcOf() === 'bot' ? `<span class="tm-tfs" role="group" aria-label="${esc(t('bot.zones'))}"><i class="tm-tfs-l">${esc(t('bot.zones'))}</i>${[['recent', t('bot.zRecent')], ['all', t('bot.zAll')], ['off', t('bot.zOff')]].map(([v, l]) => `<button type="button" data-bz="${v}" aria-pressed="${zmode() === v}">${esc(l)}</button>`).join('')}</span>` : ''}
       <button type="button" class="tm-tv" data-pine title="${esc(t('bot.pineTitle'))}">Pine</button>
+      <button type="button" class="tm-tv tm-fs" data-bfs title="${esc(t('bot.fs'))}" aria-label="${esc(t('bot.fs'))}">⛶</button>
       <a class="tm-tv" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(TV[st.market] || '')}" target="_blank" rel="noopener" title="${esc(t('bot.openTV', { m: m?.name || '' }))}">TV ↗</a>
     </div>`;
   }
@@ -617,7 +621,12 @@ export function createBot(ctx) {
     // Zones rouge (risque : entrée → stop) et verte (objectif : entrée → TP), comme l'outil « position » de TradingView
     const first = data.candles[0][0];
     const paperMode = st.tab === 'paper';
-    const hist = histRows().filter((y) => y.market === m.id && y.exitT >= first).map(shifted);
+    let hist = histRows().filter((y) => y.market === m.id && y.exitT >= first).map(shifted);
+    // Zones des trades fermés : toutes, les 6 plus récentes (et le trade choisi dans l'historique) ou aucune
+    const zm = zmode(), foc = st.focus;
+    const isFoc = (y) => foc && Math.abs(y.entryT - foc.entryT) < 2;
+    if (zm === 'off') hist = hist.filter(isFoc);
+    else if (zm === 'recent') { const recent = new Set(hist.filter((y) => y.entryT >= first).sort((a, b) => b.exitT - a.exitT).slice(0, 6)); hist = hist.filter((y) => recent.has(y) || isFoc(y)); } // trades ouverts pendant la période affichée
     const open = positionsOn(m.id).map(shifted);
     const zl = [];
     const seenH = new Set(); // même trade fermé sur plusieurs comptes : une seule zone
@@ -638,7 +647,10 @@ export function createBot(ctx) {
       openZ.push({ side: p.side, entry: p.entry, sl: p.sl0 ?? p.sl, tp: p.tp, exit: null, t0: local(p.entryT), t1: null, open: true, label: `${p.acct} ${p.sid}` });
     }
     const fade = Math.max(0.035, 0.2 / Math.max(1, openZ.length));
-    for (const z of openZ) zl.push({ ...z, alpha: fade, lineAlpha: openZ.length > 2 ? 0.55 : 0.85 });
+    // trades fermés superposés : plus transparents quand ils sont nombreux (le trade choisi reste bien visible)
+    const fadeH = Math.max(0.05, 0.2 / Math.max(1, zl.length));
+    for (const z of zl) if (z.alpha === undefined) { z.alpha = fadeH; z.lineAlpha = zl.length > 2 ? 0.6 : 0.85; }
+    if (zm !== 'off') for (const z of openZ) zl.push({ ...z, alpha: fade, lineAlpha: openZ.length > 2 ? 0.55 : 0.85 });
     c.zones.set(zl, c.bars.map((b) => b.time), TF_SEC[st.tf]);
     // Repères : entrée (flèche) et sortie (résultat)
     const sec = TF_SEC[st.tf];
@@ -895,6 +907,15 @@ export function createBot(ctx) {
         el.querySelector('#bot-accts').innerHTML = accountsHTML();
         drawerHTML(); drawCurves(el.querySelector('#bot-body'));
         el.querySelector('#bot-accts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      const bz = e.target.closest('[data-bz]');
+      if (bz) { st.zmode = bz.dataset.bz; try { localStorage.setItem(ZONES_KEY, st.zmode); } catch { /* stockage indisponible */ } el.querySelector('#bot-cbar').innerHTML = chartBarHTML(); drawChart(); return; }
+      if (e.target.closest('[data-bfs]')) {
+        const box = el.querySelector('.tm-main');
+        if (document.fullscreenElement) document.exitFullscreen?.();
+        else if (box?.requestFullscreen) box.requestFullscreen().catch(() => box.classList.toggle('tm-max'));
+        else box?.classList.toggle('tm-max'); // iPhone : pas de plein écran pour un élément, panneau agrandi à la place
         return;
       }
       const b = e.target.closest('[data-bmk],[data-btf],[data-bsrc],[data-mk],[data-tab2],[data-more]');
