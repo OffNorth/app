@@ -393,7 +393,7 @@ export function createBot(ctx) {
       <div class="tm-kvs">
         ${row(t('bot.ppDd'), `<span class="${cls(p.drawdown * 1000)}">${sp(p.drawdown)}</span>`, `<em>${t('bot.ppMaxDd', { v: sp(p.maxDrawdown) })}</em>`)}
         ${alloc}
-        ${(p.sleeves || []).map((s) => row(esc(s.name), `<span class="${s.open ? 'up' : ''}">${s.open ? esc(s.sym) : t('bot.ppCash')}</span>`)).join('')}
+        ${(p.sleeves || []).map((s) => row(esc(s.name), `<span class="${s.open ? 'up' : ''}">${s.open ? `${esc(s.sym)}${isNum(s.expo) ? ` ${Math.round(s.expo * 100)} %` : ''}` : t('bot.ppCash')}</span>`)).join('')}
       </div>
       <div class="tm-curve" data-curve="perso"></div>
     </section>`;
