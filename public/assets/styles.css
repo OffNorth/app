@@ -1087,12 +1087,16 @@ body.tv .ticker { display: none; }
 @media (min-width: 1100px) {
   .tm-grid {
     grid-template-columns: 210px minmax(0, 1fr) 300px;
-    grid-template-areas: "status status status" "watch main accts" "blot blot accts" "foot foot foot";
+    grid-template-areas: "status status status" "watch main accts" "watch blot accts" "foot foot foot"; /* historique juste sous le graphique */
   }
   .tm-wl { grid-template-columns: 1fr; }
   .tm-w { border-right: 0; }
   .tm-chart { height: clamp(360px, 52vh, 560px); }
-  .tm-side { align-content: start; }
+  /* colonne des comptes : hauteur de l'écran au plus, défilement propre (sinon ses 11 cartes étirent les rangées du
+     graphique et de l'historique et creusent un grand vide) ; barre « Comptes » toujours visible */
+  .tm-side { align-content: start; align-self: start; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .tm-side .tm-acct-bar { position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--tm-line); }
+  .tm-main, .tm-blot, .tm-watch { align-self: start; }
   .tm-scroll { max-height: 360px; }
 }
 /* Tablette : comptes côte à côte */
