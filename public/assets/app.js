@@ -12,7 +12,7 @@ import { createComfort } from './comfort.js';
 import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 88; // à garder égal à VERSION ('v88') dans /sw.js
+const APP_BUILD = 89; // à garder égal à VERSION ('v89') dans /sw.js
 const APP_VERSION = `${APP_BUILD} (01/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];

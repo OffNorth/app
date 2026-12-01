@@ -399,6 +399,27 @@ export function createBot(ctx) {
     </section>`;
   }
 
+  /** Compte Solana à 100 € (paper) : un compte de 100 € par stratégie, gains réinvestis. */
+  function solHTML(sol) {
+    const eur = (v) => `${(Number(v) || 0).toLocaleString(ctx.locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+    const total = sol.strategies.reduce((s, x) => s + (x.equity || 0), 0);
+    const start = sol.start * sol.strategies.length;
+    const ret = (total / start - 1) * 100;
+    const strat = sol.strategies.map((x) => {
+      const r = ((x.equity || 0) / sol.start - 1) * 100;
+      const n = x.closed.length, w = x.closed.filter((c) => c.pnl > 0).length;
+      const pos = x.open ? `<span>${esc(t(x.open.side === 'long' ? 'bot.buy' : 'bot.sell'))} ${px(x.open.entry)} · SL ${px(x.open.sl)}${isNum(x.open.tp) ? ` · TP ${px(x.open.tp)}` : ''} · <span class="${cls(x.unrealized)}">${x.unrealized >= 0 ? '+' : '−'}${eur(Math.abs(x.unrealized))}</span></span>` : '';
+      return `<div class="tm-sol-s"><div class="tm-sol-h"><b title="${esc(x.name)}">${esc(x.sid)}</b><span>${eur(x.equity)} <i class="${cls(r)}">${ctx.pct(r)}</i></span></div>
+        <div class="tm-sol-m">${t('bot.solTrades', { n, w: n ? Math.round((w / n) * 100) : 0 })}</div>${pos ? `<div class="tm-sol-m">${pos}</div>` : ''}</div>`;
+    }).join('');
+    return `<section class="tm-acct">
+      <div class="tm-ph"><span class="tm-firm tm-firm-sol">SOL</span><span class="tm-ph-t">${t('bot.solTitle', { v: sol.start })}</span><span class="tm-ph-m">${isNum(sol.price) ? `SOL ${px(sol.price)}` : ''}</span></div>
+      <div class="tm-eq"><b>${eur(total)}</b><span class="${cls(ret)}">${ctx.pct(ret)}</span></div>
+      <div class="tm-sol">${strat}</div>
+      <p class="tm-sol-note">${t('bot.solNote', { v: sol.start })}</p>
+    </section>`;
+  }
+
   /** Courbe de la valeur du compte (trades clôturés, puis valeur actuelle). */
   async function drawCurves(root) {
     const LWC = await loadLib().catch(() => null);
@@ -768,12 +789,13 @@ export function createBot(ctx) {
   const groupOf = (a) => (a.firm === 'FTMO' ? 'FTMO' : a.firm === 'Lucid' ? 'Lucid' : 'prop');
   function accountsHTML() {
     const accts = st.d.accounts;
-    if (st.acct !== 'all' && st.acct !== 'perso' && !accts.some((a) => a.id === st.acct)) st.acct = 'all';
-    const cur = st.acct === 'all' ? t('bot.allAccts') : st.acct === 'perso' ? t('bot.ppTitle') : (() => { const a = accts.find((x) => x.id === st.acct); return `${a.label}`; })();
-    const n = accts.length + (st.d.portfolio ? 1 : 0);
+    if (st.acct !== 'all' && st.acct !== 'perso' && !(st.acct === 'sol' && st.d.sol) && !accts.some((a) => a.id === st.acct)) st.acct = 'all';
+    const cur = st.acct === 'all' ? t('bot.allAccts') : st.acct === 'perso' ? t('bot.ppTitle') : st.acct === 'sol' ? t('bot.solTitle', { v: st.d.sol.start }) : (() => { const a = accts.find((x) => x.id === st.acct); return `${a.label}`; })();
+    const n = accts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0);
     const barH = `<div class="tm-acct-bar"><button type="button" class="tm-acct-open" data-adrawer aria-haspopup="dialog">☰ ${esc(t('bot.accounts'))} <i>${n}</i></button><span class="tm-acct-cur">${esc(cur)}</span>${st.acct !== 'all' ? `<button type="button" class="tm-acct-all" data-acct="all">${esc(t('bot.allAccts'))}</button>` : ''}</div>`;
     const shown = st.acct === 'all' ? accts : accts.filter((a) => a.id === st.acct);
-    const cards = shown.map(accountHTML).join('') + (st.d.portfolio && (st.acct === 'all' || st.acct === 'perso') ? portfolioHTML(st.d.portfolio) : '');
+    const cards = shown.map(accountHTML).join('') + (st.d.sol && (st.acct === 'all' || st.acct === 'sol') ? solHTML(st.d.sol) : '')
+      + (st.d.portfolio && (st.acct === 'all' || st.acct === 'perso') ? portfolioHTML(st.d.portfolio) : '');
     return barH + (cards || `<p class="tm-empty">${t('bot.noAcct')}</p>`);
   }
   function drawerHTML() {
@@ -797,12 +819,17 @@ export function createBot(ctx) {
       const xs = st.d.accounts.filter((a) => groupOf(a) === g);
       return xs.length ? `<div class="tm-dgrp">${esc(title)}</div>${xs.map(row).join('')}` : '';
     }).join('');
+    const sol = st.d.sol ? (() => {
+      const tot = st.d.sol.strategies.reduce((s, x) => s + (x.equity || 0), 0), r = (tot / (st.d.sol.start * st.d.sol.strategies.length) - 1) * 100;
+      return `<div class="tm-dgrp">Solana</div><button type="button" class="tm-drow${st.acct === 'sol' ? ' on' : ''}" data-acct="sol" aria-pressed="${st.acct === 'sol'}"><span class="tm-drow-h"><span class="tm-firm tm-firm-sol">SOL</span><b>${esc(t('bot.solTitle', { v: st.d.sol.start }))}</b><span class="tm-drow-v">${tot.toFixed(2)} € <i class="${cls(r)}">${ctx.pct(r)}</i></span></span>
+        <span class="tm-drow-m">${st.d.sol.strategies.map((x) => `${esc(x.sid)} ${(x.equity || 0).toFixed(2)} €${x.open ? ' ●' : ''}`).join(' · ')}</span></button>`;
+    })() : '';
     const perso = st.d.portfolio ? `<div class="tm-dgrp">${esc(t('bot.ppTitle'))}</div><button type="button" class="tm-drow${st.acct === 'perso' ? ' on' : ''}" data-acct="perso"><span class="tm-drow-h"><span class="tm-firm tm-firm-perso">PERSO</span><b>${esc(t('bot.ppTitle'))}</b></span></button>` : '';
     d.innerHTML = `<div class="tm-drawer-bg" data-dclose></div>
       <div class="tm-drawer-panel" role="dialog" aria-modal="true" aria-label="${esc(t('bot.accounts'))}">
         <div class="tm-drawer-h"><b>${esc(t('bot.accounts'))}</b><button type="button" class="tm-drawer-x" data-dclose aria-label="${esc(t('bot.acctsClose'))}">✕</button></div>
-        <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0)}</span></span></button>
-        ${list}${perso}
+        <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0)}</span></span></button>
+        ${list}${sol}${perso}
       </div>`;
   }
 
