@@ -1,0 +1,235 @@
+// Carte du monde en direct (onglet « En bref ») : places boursières ouvertes / fermées, jour et nuit, variation du jour
+// de l'indice principal de chaque pays, liaisons animées entre les grandes places. SVG pur, aucune dépendance.
+// Projection Equal Earth, calée sur les points de public/data/world.json (même projection que la carte des indices).
+
+const A1 = 1.340264, A2 = -0.081106, A3 = 0.000893, A4 = 0.003796, M = Math.sqrt(3) / 2;
+const RAD = Math.PI / 180;
+function eqRaw(lon, lat) {
+  const l = Math.asin(M * Math.sin(lat * RAD)), l2 = l * l, l6 = l2 * l2 * l2;
+  return [(lon * RAD * Math.cos(l)) / (M * (A1 + 3 * A2 * l2 + l6 * (7 * A3 + 9 * A4 * l2))), l * (A1 + A2 * l2 + l6 * (A3 + A4 * l2))];
+}
+// Calage (échelle et décalage) sur deux points connus de world.json : Hong Kong et Singapour
+function makeProj(dots) {
+  const a = eqRaw(114.17, 22.32), b = eqRaw(103.82, 1.35);
+  const [ax, ay] = dots['344'], [bx, by] = dots['702'];
+  const k = (ay - by) / (b[1] - a[1]);
+  const tx = ax - k * a[0], ty = ay + k * a[1];
+  return (lon, lat) => { const [x, y] = eqRaw(lon, lat); return [tx + k * x, ty - k * y]; };
+}
+
+// Grandes places : [indice, ville, longitude, latitude, position de l'étiquette]
+export const PLACES = [
+  ['spx', 'New York', -74.01, 40.71, 'br'], ['tsx', 'Toronto', -79.38, 43.65, 'tl'], ['ipc', 'Mexico', -99.13, 19.43, 'l'], ['ibov', 'São Paulo', -46.63, -23.55, 'r'],
+  ['ftse', 'London', -0.13, 51.51, 'tl'], ['cac', 'Paris', 2.35, 48.86, 'bl'], ['dax', 'Frankfurt', 8.68, 50.11, 'tr'], ['smi', 'Zurich', 8.54, 47.37, 'br'],
+  ['jse40', 'Johannesburg', 28.05, -26.2, 'r'], ['tasi', 'Riyadh', 46.68, 24.71, 'r'], ['nifty', 'Mumbai', 72.88, 19.08, 'l'],
+  ['sse', 'Shanghai', 121.47, 31.23, 'r'], ['hsi', 'Hong Kong', 114.17, 22.32, 'b'], ['n225', 'Tokyo', 139.69, 35.68, 'r'], ['kospi', 'Seoul', 126.98, 37.57, 't'],
+  ['sti', 'Singapore', 103.82, 1.35, 'l'], ['asx200', 'Sydney', 151.21, -33.87, 'r'],
+];
+// Liaisons dessinées entre les places (le flux s'allume quand les deux sont ouvertes)
+const LINKS = [['spx', 'ftse'], ['ftse', 'dax'], ['spx', 'ibov'], ['spx', 'tsx'], ['ftse', 'nifty'], ['nifty', 'hsi'], ['hsi', 'n225'], ['n225', 'asx200'],
+  ['dax', 'tasi'], ['tasi', 'nifty'], ['hsi', 'sti'], ['sti', 'asx200'], ['ftse', 'jse40'], ['spx', 'n225']];
+
+/** Position du soleil (déclinaison, longitude du point subsolaire), précision suffisante pour la ligne jour / nuit. */
+function sun(now) {
+  const d = now / 86400000 - 10957.5; // jours depuis J2000
+  const g = (357.529 + 0.98560028 * d) * RAD;
+  const q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD;
+  const e = (23.439 - 0.00000036 * d) * RAD;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+  let lon = (ra / RAD - gmst * 15) % 360;
+  if (lon < -180) lon += 360; if (lon > 180) lon -= 360;
+  return { dec, lon };
+}
+
+export function createLiveMap(h) {
+  // h : { t, esc, fmtLevel, fmtPct, indexName, country, marketClock, cdHTML, onOpen(item), reduced() }
+  let world = null, loading = false, root = null, proj = null, items = [], tip = null, timer = null, sel = null;
+
+  function load() {
+    if (world || loading) return;
+    loading = true;
+    fetch('/data/world.json').then((r) => (r.ok ? r.json() : null)).then((d) => { world = d; })
+      .catch(() => { world = null; }).finally(() => { loading = false; if (root?.isConnected && world) build(); });
+  }
+
+  function nightPath(now) {
+    const { dec, lon } = sun(now);
+    const tanD = Math.tan(Math.abs(dec) < 0.001 ? 0.001 : dec);
+    const pts = [];
+    for (let x = -180; x <= 180; x += 3) pts.push([x, Math.atan(-Math.cos((x - lon) * RAD) / tanD) / RAD]);
+    const pole = dec > 0 ? -90 : 90; // côté nuit : pôle opposé au soleil
+    const ring = [...pts, [180, pole], [-180, pole]];
+    return `M${ring.map(([a, b]) => proj(a, b).map((v) => v.toFixed(1)).join(',')).join('L')}Z`;
+  }
+
+  function arc(p, q) {
+    const [x1, y1] = p, [x2, y2] = q;
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy), bend = Math.min(90, len * 0.28);
+    return `M${x1.toFixed(1)},${y1.toFixed(1)} Q${(mx + (dy / len) * bend * 0.15).toFixed(1)},${(my - bend).toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+  }
+
+  function build() {
+    if (!root || !world) return;
+    proj = makeProj(world.dots);
+    const W = world.w, H = world.h;
+    const pos = Object.fromEntries(PLACES.map(([id, , lon, lat]) => [id, proj(lon, lat)]));
+    const grat = [];
+    for (let lon = -150; lon <= 150; lon += 30) { const p = []; for (let lat = -80; lat <= 80; lat += 5) p.push(proj(lon, lat)); grat.push(`M${p.map((v) => v.map((n) => n.toFixed(1)).join(',')).join('L')}`); }
+    for (let lat = -60; lat <= 60; lat += 30) { const p = []; for (let lon = -180; lon <= 180; lon += 5) p.push(proj(lon, lat)); grat.push(`M${p.map((v) => v.map((n) => n.toFixed(1)).join(',')).join('L')}`); }
+    const land = world.countries.map((c) => `<path d="${c.d}" data-cid="${c.id}"/>`).join('');
+    const links = LINKS.map(([a, b], i) => `<path class="lm-link" data-a="${a}" data-b="${b}" d="${arc(pos[a], pos[b])}" style="--i:${i}"/>`).join('');
+    const places = PLACES.map(([id, city, , , lp], i) => {
+      const [x, y] = pos[id];
+      return `<g class="lm-place lp-${lp}" data-ix="${id}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" style="--i:${i}" tabindex="0" role="button">
+        <circle class="lm-halo" r="14"/><circle class="lm-ring" r="5"/><circle class="lm-dot" r="3.6"/>
+        <text class="lm-city">${h.esc(city)}</text><text class="lm-pct"></text></g>`;
+    }).join('');
+    root.innerHTML = `
+      <div class="lm-head">
+        <div><h2>${h.t('lm.title')}</h2><p class="lm-sub"><span class="lm-live"></span><span id="lm-open"></span></p></div>
+        <div class="lm-clocks" id="lm-clocks"></div>
+      </div>
+      <div class="lm-stage">
+        <svg class="lm-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="${h.esc(h.t('lm.title'))}">
+          <defs>
+            <pattern id="lm-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="1.05" class="lm-pat"/></pattern>
+            <radialGradient id="lm-glow"><stop offset="0" stop-color="var(--accent)" stop-opacity=".55"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient>
+            <linearGradient id="lm-flow" x1="0" x2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="0"/><stop offset=".5" stop-color="var(--accent)"/><stop offset="1" stop-color="#5ee0ff" stop-opacity=".2"/></linearGradient>
+            <filter id="lm-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="6"/></filter>
+          </defs>
+          <path class="lm-grat" d="${grat.join('')}"/>
+          <g class="lm-land">${land}</g>
+          <g class="lm-heat" id="lm-heat"></g>
+          <path class="lm-night" id="lm-night" filter="url(#lm-blur)"/>
+          <g class="lm-sun" id="lm-sun"><circle r="26" fill="url(#lm-glow)"/><circle r="4" class="lm-sun-core"/></g>
+          <g class="lm-links">${links}</g>
+          <g class="lm-places">${places}</g>
+        </svg>
+        <div class="lm-tip" id="lm-tip" hidden></div>
+      </div>
+      <p class="lm-legend"><span><i class="lm-k open"></i>${h.t('lm.open')}</span><span><i class="lm-k closed"></i>${h.t('lm.closed')}</span><span><i class="lm-k night"></i>${h.t('lm.night')}</span><span class="lm-hint">${h.t('lm.hint')}</span></p>`;
+    tip = root.querySelector('#lm-tip');
+    const svg = root.querySelector('svg');
+    const show = (g, sticky) => {
+      const id = g.dataset.ix, x = items.find((y) => y.id === id);
+      if (!x) return;
+      sel = sticky ? id : sel;
+      const c = h.marketClock(x);
+      const open = c?.kind === 'close';
+      tip.innerHTML = `<b>${h.esc(h.indexName(x))}</b><small>${h.esc(h.country(x.country))} · ${h.esc(PLACES.find((p) => p[0] === id)[1])}</small>
+        <span class="lm-tip-v">${x.outdated ? '—' : h.fmtLevel(x.price)} <em class="${x.changePct > 0 ? 'up' : x.changePct < 0 ? 'down' : ''}">${x.outdated ? '' : h.fmtPct(x.changePct)}</em></span>
+        <span class="lm-tip-s ${open ? 'open' : ''}">${open ? h.t('lm.open') : h.t('lm.closed')} ${c ? h.cdHTML(c, 'cd lm-cd') : ''}</span>
+        <button type="button" class="lm-tip-go" data-go-ix="${h.esc(id)}">${h.t('lm.chart')} →</button>`;
+      tip.hidden = false;
+      const r = g.getBoundingClientRect(), s = root.querySelector('.lm-stage').getBoundingClientRect();
+      const sc = root.querySelector('.lm-stage');
+      const left = Math.min(Math.max(8 + sc.scrollLeft, r.left - s.left + sc.scrollLeft + r.width / 2 - 95), sc.scrollLeft + s.width - 198);
+      const top = r.top - s.top > s.height / 2 ? r.top - s.top - tip.offsetHeight - 10 : r.bottom - s.top + 10;
+      tip.style.left = `${left}px`; tip.style.top = `${Math.max(4, top)}px`;
+      root.querySelectorAll('.lm-place.on').forEach((n) => n.classList.remove('on'));
+      g.classList.add('on');
+    };
+    const hide = () => { if (sel) return; tip.hidden = true; root.querySelectorAll('.lm-place.on').forEach((n) => n.classList.remove('on')); };
+    let hov = null;
+    svg.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const g = nearest(e);
+      if (g === hov) return;
+      hov = g;
+      if (g) show(g, false); else hide();
+      svg.style.cursor = g ? 'pointer' : '';
+    });
+    svg.addEventListener('pointerleave', () => { hov = null; hide(); });
+    // Place la plus proche du doigt (les places d'Europe sont serrées) : à moins de 22 unités de la carte
+    const nearest = (e) => {
+      const m = svg.getScreenCTM(); if (!m) return null;
+      const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+      let best = null, bd = 22;
+      for (const [id] of PLACES) { const [x, y] = pos[id]; const d = Math.hypot(x - pt.x, y - pt.y); if (d < bd) { bd = d; best = id; } }
+      return best ? root.querySelector(`.lm-place[data-ix="${best}"]`) : null;
+    };
+    svg.addEventListener('click', (e) => {
+      const g = (e.detail === 0 && e.target.closest('.lm-place')) || nearest(e);
+      if (!g) { sel = null; hide(); return; }
+      if (sel === g.dataset.ix) { const x = items.find((y) => y.id === sel); if (x) h.onOpen(x); return; }
+      show(g, true);
+    });
+    svg.addEventListener('keydown', (e) => { const g = e.target.closest('.lm-place'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const x = items.find((y) => y.id === g.dataset.ix); if (x) h.onOpen(x); } });
+    svg.addEventListener('focusin', (e) => { const g = e.target.closest('.lm-place'); if (g) show(g, false); });
+    tip.addEventListener('click', (e) => { const b = e.target.closest('[data-go-ix]'); if (b) { const x = items.find((y) => y.id === b.dataset.goIx); if (x) h.onOpen(x); } });
+    root.classList.add('ready');
+    paint();
+    clearInterval(timer);
+    timer = setInterval(() => { if (root?.isConnected) tick(); else clearInterval(timer); }, 30_000);
+    tick();
+  }
+
+  function tick() {
+    if (!proj || !root) return;
+    const now = Date.now();
+    root.querySelector('#lm-night')?.setAttribute('d', nightPath(now));
+    const s = sun(now), [sx, sy] = proj(s.lon, s.dec / RAD);
+    root.querySelector('#lm-sun')?.setAttribute('transform', `translate(${sx.toFixed(1)},${sy.toFixed(1)})`);
+    const zones = [['New York', 'America/New_York'], ['London', 'Europe/London'], ['Tokyo', 'Asia/Tokyo']];
+    const box = root.querySelector('#lm-clocks');
+    if (box) box.innerHTML = zones.map(([n, tz]) => `<span><small>${n}</small>${new Date(now).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' })}</span>`).join('');
+    paint();
+  }
+
+  function paint() {
+    if (!root?.classList.contains('ready')) return;
+    let nOpen = 0, nAll = 0;
+    const openSet = new Set();
+    for (const [id] of PLACES) {
+      const g = root.querySelector(`.lm-place[data-ix="${id}"]`);
+      const x = items.find((y) => y.id === id);
+      if (!g) continue;
+      if (!x) { g.classList.add('na'); continue; }
+      nAll++;
+      const c = h.marketClock(x), open = c?.kind === 'close';
+      if (open) { nOpen++; openSet.add(id); }
+      const ch = x.outdated ? null : x.changePct;
+      g.classList.toggle('open', open);
+      g.classList.toggle('up', ch > 0.05);
+      g.classList.toggle('down', ch < -0.05);
+      g.classList.remove('na');
+      g.querySelector('.lm-pct').textContent = ch == null ? '' : h.fmtPct(ch);
+      g.setAttribute('aria-label', `${h.indexName(x)} · ${open ? h.t('lm.open') : h.t('lm.closed')}${ch == null ? '' : ` · ${h.fmtPct(ch)}`}`);
+    }
+    root.querySelectorAll('.lm-link').forEach((p) => p.classList.toggle('live', openSet.has(p.dataset.a) || openSet.has(p.dataset.b)));
+    const o = root.querySelector('#lm-open');
+    if (o) o.textContent = nAll ? h.t('lm.openN', { n: nOpen, m: nAll }) : '';
+    const st = root.querySelector('.lm-stage');
+    if (st && !st.dataset.centered && st.scrollWidth > st.clientWidth + 4 && world) {
+      st.dataset.centered = '1';
+      const xs = PLACES.filter(([id]) => openSet.has(id)).map(([, , lon, lat]) => proj(lon, lat)[0]);
+      const cx = xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : world.w / 2;
+      st.scrollLeft = Math.max(0, (cx / world.w) * st.scrollWidth - st.clientWidth / 2);
+    }
+    // Pays coloriés selon la variation du jour (même échelle que la carte des indices)
+    const heat = root.querySelector('#lm-heat');
+    if (heat && world) {
+      const html = [];
+      for (const c of world.countries) {
+        const id = h.mapIndex[Number(c.id)]; if (!id) continue;
+        const x = items.find((y) => y.id === id); if (!x || x.outdated || !Number.isFinite(x.changePct)) continue;
+        html.push(`<path d="${c.d}" style="fill:${h.heat(x.changePct, 2.5)}"/>`);
+      }
+      heat.innerHTML = html.join('');
+    }
+  }
+
+  return {
+    /** Place la carte dans `el` (une seule fois ; les mises à jour gardent les animations). */
+    mount(el) {
+      if (root === el && root.classList.contains('ready')) return;
+      root = el; root.classList.add('livemap');
+      if (world) build(); else { root.innerHTML = `<div class="lm-skel"></div>`; load(); }
+    },
+    update(list) { items = list || []; paint(); },
+  };
+}
