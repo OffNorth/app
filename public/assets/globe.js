@@ -150,7 +150,7 @@ export function createGlobe(box, h) {
     // Places : point, onde si ouverte ; étiquettes ensuite, sans chevauchement
     ctx.textBaseline = 'middle';
     const labels = [];
-    for (const [id, city, lon, lat] of h.places) {
+    for (const [id, city, lon, lat, , minor] of h.places) {
       if (!visibleAt(lon, lat)) continue;
       const [x, y] = proj([lon, lat]);
       const open = st.openSet.has(id), ch = st.pct(id);
@@ -169,7 +169,9 @@ export function createGlobe(box, h) {
         const age = Date.now() - bt.flash;
         if (bt.flash && age < 3000) { const k = age / 3000; ctx.beginPath(); ctx.arc(x, y, 6 + k * 40, 0, Math.PI * 2); ctx.strokeStyle = colors.accent; ctx.globalAlpha = 1 - k; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1; }
       }
-      labels.push({ id, city, x, y, open, ch, bot: bt?.label || '', rank: (id === sel || id === hover ? 0 : bt ? 1 : open ? 1 : 2) });
+      // places secondaires : leur nom seulement en zoomant (×1,8), au survol ou si choisies ; les grandes places d'abord
+      if (minor && z < 1.8 && id !== sel && id !== hover && !bt) continue;
+      labels.push({ id, city, x, y, open, ch, bot: bt?.label || '', rank: (id === sel || id === hover ? 0 : bt ? 1 : (open ? 1 : 2) + (minor ? 2 : 0)) });
     }
     labels.sort((a, b) => a.rank - b.rank);
     const taken = [];

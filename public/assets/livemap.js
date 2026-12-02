@@ -26,6 +26,12 @@ export const PLACES = [
   ['jse40', 'Johannesburg', 28.05, -26.2, 'r'], ['tasi', 'Riyadh', 46.68, 24.71, 'r'], ['nifty', 'Mumbai', 72.88, 19.08, 'l'],
   ['sse', 'Shanghai', 121.47, 31.23, 'r'], ['hsi', 'Hong Kong', 114.17, 22.32, 'b'], ['n225', 'Tokyo', 139.69, 35.68, 'r'], ['kospi', 'Seoul', 126.98, 37.57, 't'],
   ['sti', 'Singapore', 103.82, 1.35, 'l'], ['asx200', 'Sydney', 151.21, -33.87, 'r'],
+  // Autres places (nom affiché en zoomant, au survol ou au toucher : 6e valeur = place secondaire)
+  ['ibex', 'Madrid', -3.70, 40.42, 'bl', 1], ['ftsemib', 'Milan', 9.19, 45.46, 'b', 1], ['aex', 'Amsterdam', 4.90, 52.37, 't', 1], ['bel20', 'Brussels', 4.35, 50.85, 'l', 1],
+  ['psi', 'Lisbon', -9.14, 38.72, 'l', 1], ['atx', 'Vienna', 16.37, 48.21, 'r', 1], ['omx', 'Stockholm', 18.07, 59.33, 'r', 1], ['osebx', 'Oslo', 10.75, 59.91, 'tl', 1],
+  ['wig20', 'Warsaw', 21.01, 52.23, 'r', 1], ['xu100', 'Istanbul', 28.98, 41.01, 'r', 1], ['ta125', 'Tel Aviv', 34.78, 32.08, 'l', 1], ['egx30', 'Cairo', 31.24, 30.04, 'b', 1],
+  ['merval', 'Buenos Aires', -58.38, -34.60, 'l', 1], ['taiex', 'Taipei', 121.56, 25.03, 'r', 1], ['jkse', 'Jakarta', 106.85, -6.21, 'b', 1],
+  ['klci', 'Kuala Lumpur', 101.69, 3.14, 'tl', 1], ['set', 'Bangkok', 100.50, 13.76, 'l', 1], ['nz50', 'Wellington', 174.78, -41.29, 'r', 1], ['szse', 'Shenzhen', 114.06, 22.54, 'l', 1],
 ];
 // Liaisons dessinées entre les places (le flux s'allume quand les deux sont ouvertes)
 const LINKS = [['spx', 'ftse'], ['ftse', 'dax'], ['spx', 'ibov'], ['spx', 'tsx'], ['ftse', 'nifty'], ['nifty', 'hsi'], ['hsi', 'n225'], ['n225', 'asx200'],
@@ -118,9 +124,9 @@ export function createLiveMap(h) {
     for (let lat = -60; lat <= 60; lat += 30) { const p = []; for (let lon = -180; lon <= 180; lon += 5) p.push(proj(lon, lat)); grat.push(`M${p.map((v) => v.map((n) => n.toFixed(1)).join(',')).join('L')}`); }
     const land = world.countries.map((c) => `<path d="${c.d}" data-cid="${c.id}"/>`).join('');
     const links = LINKS.map(([a, b], i) => `<path class="lm-link" data-a="${a}" data-b="${b}" d="${arc(pos[a], pos[b])}" style="--i:${i}"/>`).join('');
-    const places = PLACES.map(([id, city, , , lp], i) => {
+    const places = PLACES.map(([id, city, , , lp, minor], i) => {
       const [x, y] = pos[id];
-      return `<g class="lm-place lp-${lp}" data-ix="${id}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" style="--i:${i}" tabindex="0" role="button">
+      return `<g class="lm-place lp-${lp}${minor ? ' minor' : ''}" data-ix="${id}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" style="--i:${i}" tabindex="0" role="button">
         <circle class="lm-halo" r="14"/><circle class="lm-ring" r="5"/><circle class="lm-dot" r="3.6"/>
         <text class="lm-city">${h.esc(city)}</text><text class="lm-pct"></text></g>`;
     }).join('');
@@ -194,6 +200,7 @@ export function createLiveMap(h) {
       root.querySelector(`#lm-dots-${uid}`)?.setAttribute('patternTransform', `scale(${(1 / fz.k).toFixed(4)})`);
       flatNames();
       stage.classList.toggle('flat-zoomed', fz.k > 1.02);
+      svg.classList.toggle('z2', fz.k >= 2);
       showZ(fz.k); tip.hidden = true; if (!sel) root.querySelectorAll('.lm-place.on').forEach((n) => n.classList.remove('on'));
     };
     let nameData = null;

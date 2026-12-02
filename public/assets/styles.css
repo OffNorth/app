@@ -1597,3 +1597,7 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 }
 .tm-scroll:has(.mc) { max-height: none; }
 .mc-on b { color: var(--tm-hi) !important; text-shadow: 0 1px 2px rgba(0, 0, 0, .35); } .mc-on small, .mc-on .mc-d { color: color-mix(in srgb, var(--tm-hi) 75%, transparent); }
+/* Carte en direct : places secondaires (nom en zoomant ×2, au survol ou au toucher) */
+.lm-place.minor .lm-dot { r: 2.8; }
+.lm-place.minor text { display: none; }
+.lm-svg.z2 .lm-place.minor text, .lm-place.minor.on text, .lm-place.minor:focus-visible text { display: inline; }
