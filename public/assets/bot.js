@@ -322,7 +322,7 @@ export function createBot(ctx) {
     st.archLoading = true;
     try { const r = await ctx.getJSON('/api/bot?slot=archive'); st.arch = r.body?.data?.accounts || {}; st.archAt = Date.now(); } catch { /* plus tard */ }
     st.archLoading = false;
-    if (st.el?.isConnected && st.d) { const b = st.el.querySelector('#bot-blot'); if (b && (st.tab === 'hist' || st.tab === 'strat')) b.innerHTML = blotterHTML(); const td = st.el.querySelector('#bot-today'); if (td) td.innerHTML = todayHTML(); }
+    if (st.el?.isConnected && st.d) { const b = st.el.querySelector('#bot-blot'); if (b && (st.tab === 'hist' || st.tab === 'strat' || st.tab === 'cal')) b.innerHTML = blotterHTML(); const td = st.el.querySelector('#bot-today'); if (td) td.innerHTML = todayHTML(); }
   }
   async function load(after) {
     if (st.loading) return;
@@ -518,6 +518,57 @@ export function createBot(ctx) {
     }, 60_000);
   }
   startNotifPoll();
+
+  /* ---------- Calendrier du mois : gain ou perte de chaque jour (compte choisi par les puces, ou tous) ---------- */
+  function monthCalHTML() {
+    const now = new Date();
+    st.calM ??= { y: now.getFullYear(), m: now.getMonth() };
+    const { y, m } = st.calM;
+    // trades du compte choisi (ou de tous), fermés dans le mois, regroupés par jour (heure locale)
+    const hid = st.hacct || 'all';
+    const accs = (st.d?.accounts || []).filter((a) => hid === 'all' || a.id === hid);
+    const by = new Map();
+    for (const a of accs) for (const x of [...a.closed, ...archOf(a)]) {
+      const d = new Date(x.exitT * 1000);
+      if (d.getFullYear() !== y || d.getMonth() !== m) continue;
+      const k = dayKey(x.exitT); const v = by.get(k) || { p: 0, n: 0, w: 0 };
+      v.p += x.pnl || 0; v.n++; if (x.pnl > 0) v.w++; by.set(k, v);
+    }
+    // aujourd'hui : gain latent des positions ouvertes ajouté (comme le bandeau du jour)
+    const todayK = dayKey(Date.now() / 1000);
+    const unr = accs.reduce((s2, a) => s2 + (a.unrealized || 0), 0);
+    if (y === now.getFullYear() && m === now.getMonth() && Math.abs(unr) > 0.5) { const v = by.get(todayK) || { p: 0, n: 0, w: 0 }; v.u = unr; by.set(todayK, v); }
+    const vals = [...by.values()].map((v) => Math.abs(v.p + (v.u || 0)));
+    const max = Math.max(1, ...vals);
+    const short = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(Math.round(v)).toLocaleString(ctx.locale())} $`;
+    const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+    const cells = []; let week = { p: 0, n: 0 }; const weeks = [];
+    for (let i = 0; i < lead; i++) cells.push('<div class="mc-c mc-x"></div>');
+    for (let d = 1; d <= days; d++) {
+      const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const v = by.get(k), tot = v ? v.p + (v.u || 0) : 0;
+      const a = v ? 0.12 + 0.6 * Math.min(1, Math.abs(tot) / max) : 0;
+      const bg = !v ? '' : `background:color-mix(in srgb, var(${tot >= 0 ? '--tm-up' : '--tm-dn'}) ${Math.round(a * 100)}%, var(--tm-bg1))`;
+      if (v) { week.p += tot; week.n += v.n; }
+      cells.push(`<button type="button" class="mc-c${k === todayK ? ' mc-today' : ''}${v ? ' mc-on' : ''}" ${v?.n ? `data-cday="${k}"` : 'disabled'} style="${bg}" title="${esc(ctx.day(new Date(y, m, d).getTime()))}">
+        <span class="mc-d">${d}</span>${v ? `<b class="${cls(tot)}">${short(tot)}</b><small>${v.n ? t('bot.calTr', { n: v.n, w: v.w }) : ''}${v.u ? ` ${t('bot.calLive')}` : ''}</small>` : ''}</button>`);
+      if ((lead + d) % 7 === 0 || d === days) {
+        weeks.push(week); cells.push(`<div class="mc-w"><small>${esc(t('bot.calWeek'))}</small>${week.n || week.p ? `<b class="${cls(week.p)}">${short(week.p)}</b>` : '—'}</div>`);
+        if (d === days) { const rest = (7 - ((lead + d) % 7)) % 7; if (rest) cells.splice(cells.length - 1, 0, ...Array(rest).fill('<div class="mc-c mc-x"></div>')); }
+        week = { p: 0, n: 0 };
+      }
+    }
+    const all = [...by.entries()]; const tot = all.reduce((s2, [, v]) => s2 + v.p + (v.u || 0), 0);
+    const green = all.filter(([, v]) => v.p + (v.u || 0) > 0.5).length, red = all.filter(([, v]) => v.p + (v.u || 0) < -0.5).length;
+    const best = all.reduce((b, e) => (!b || e[1].p > b[1].p ? e : b), null), worst = all.reduce((b, e) => (!b || e[1].p < b[1].p ? e : b), null);
+    const title = new Date(y, m, 1).toLocaleDateString(ctx.locale(), { month: 'long', year: 'numeric' });
+    const wd = [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(ctx.locale(), { weekday: 'short' }));
+    return `<div class="mc">
+      <div class="mc-h"><button type="button" class="tm-tv" data-calm="-1" aria-label="${esc(t('bot.calPrev'))}">◀</button><b>${esc(title)}</b><button type="button" class="tm-tv" data-calm="1" aria-label="${esc(t('bot.calNext'))}">▶</button>
+        <span class="mc-tot ${cls(tot)}">${short(tot)}</span><small>${t('bot.calStats', { g: green, r: red })}${best && best[1].p > 0 ? ` · ${t('bot.calBest', { v: short(best[1].p) })}` : ''}${worst && worst[1].p < 0 ? ` · ${t('bot.calWorst', { v: short(worst[1].p) })}` : ''}</small></div>
+      <div class="mc-g">${wd.map((x) => `<div class="mc-wd">${esc(x)}</div>`).join('')}<div class="mc-wd mc-wk">${esc(t('bot.calWeek'))}</div>${cells.join('')}</div>
+      <p class="tm-sum">${t('bot.calNote')}</p></div>`;
+  }
 
   /* ---------- Calendrier des résultats (12 semaines, un carré par jour) ---------- */
   function calendarHTML(rows) {
@@ -975,14 +1026,15 @@ export function createBot(ctx) {
     const hid = st.tab.startsWith('hist-') ? st.tab.slice(5) : st.hacct || 'all';
     const accs = hid === 'all' ? st.d.accounts : st.d.accounts.filter((x) => x.id === hid);
     return accs.flatMap((a) => [...a.closed.map((x) => ({ ...x, attempt: a.attempt })), ...archOf(a)].map((x) => ({ ...x, acct: acctName(a) })))
+      .filter((x) => !st.hday || dayKey(x.exitT) === st.hday)
       .sort((p, q) => q.exitT - p.exitT);
   }
   function tabsHTML() {
     const refused = st.d?.accounts?.find((a) => a.refused)?.refused;
     const tabs = [['pos', `${t('bot.tmTabPos')} <i>${allOpen().length}</i>`], ['hist', t('bot.tmTabHist')],
-      ['strat', t('bot.tmTabStrat')], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
+      ['cal', `📅 ${t('bot.tmTabCal')}`], ['strat', t('bot.tmTabStrat')], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
     const tabRow = `<div class="tm-tabs" role="tablist">${tabs.map(([v, txt]) => `<button type="button" role="tab" data-tab2="${v}" aria-selected="${st.tab === v}">${txt}</button>`).join('')}</div>`;
-    if (st.tab !== 'hist') return tabRow;
+    if (st.tab !== 'hist' && st.tab !== 'cal') return tabRow;
     // puces : tous les comptes, ou un seul
     const cur = st.hacct || 'all';
     const chips = [['all', t('bot.allAccts')], ...(st.d?.accounts || []).map((a) => [a.id, acctName(a)])];
@@ -1034,7 +1086,8 @@ export function createBot(ctx) {
       return rowHTML(it.x).replace(`<td>${esc(it.x.acct || '')}</td>`, `<td><button type="button" class="tm-grp" data-hgrp="${esc(it.k)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(it.x.acct)}</button></td>`)
         + (open ? it.kids.map((y) => rowHTML(y, 'tm-sub')).join('') : '');
     }).join('');
-    return `${!paperMode ? calendarHTML(rows) : ''}<div class="tm-sum">${sum}${paperMode ? ` · ${t('bot.paperNote')}` : ''}</div>
+    const dayBar = st.hday ? `<div class="tm-hday">${esc(t('bot.calDay', { d: ctx.day(new Date(`${st.hday}T12:00:00`).getTime()) }))}<button type="button" class="tm-grp" data-hdayx>✕ ${esc(t('bot.calAll'))}</button></div>` : '';
+    return `${dayBar}${!paperMode && !st.hday ? calendarHTML(rows) : ''}<div class="tm-sum">${sum}${paperMode ? ` · ${t('bot.paperNote')}` : ''}</div>
       <table class="tm-t"><thead><tr><th>${t('bot.tmClosed')}</th>${!paperMode && (st.hacct || 'all') === 'all' ? `<th>${t('bot.acct')}</th>` : ''}${paperMode ? '' : `<th>${t('bot.challenge')}</th>`}<th>${t('bot.market')}</th><th>${t('bot.strat')}</th><th>${t('bot.side')}</th><th class="r">${t('bot.entry')}</th><th class="r">${t('bot.tmExit')}</th><th class="r">${t('bot.result')}</th><th class="r">R</th><th>${t('bot.why')}</th></tr></thead><tbody>
       ${body}</tbody></table>
       ${items.length > st.shown ? `<button type="button" class="tm-more" data-more>${t('bot.more', { n: Math.min(PAGE, items.length - st.shown), r: items.length - st.shown })}</button>` : ''}`;
@@ -1049,7 +1102,7 @@ export function createBot(ctx) {
         <td class="r">${px(x.entry)}</td><td class="r">${x.p}%</td><td class="r ${cls(x.pnl)}">${signed(x.pnl)}${x.state === 'open' ? ' <em>*</em>' : ''}</td></tr>`).join('')}</tbody></table>`;
   }
   function blotterHTML() {
-    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : histTable();
+    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : st.tab === 'cal' ? monthCalHTML() : histTable();
     return `${tabsHTML()}<div class="tm-scroll">${body}</div>`;
   }
 
@@ -1171,6 +1224,11 @@ export function createBot(ctx) {
         el.querySelector('#bot-accts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
+      const cm = e.target.closest('[data-calm]');
+      if (cm) { const c = st.calM; const d = new Date(c.y, c.m + Number(cm.dataset.calm), 1); st.calM = { y: d.getFullYear(), m: d.getMonth() }; el.querySelector('#bot-blot').innerHTML = blotterHTML(); return; }
+      const cd = e.target.closest('[data-cday]');
+      if (cd) { st.hday = cd.dataset.cday; st.tab = 'hist'; st.shown = PAGE; el.querySelector('#bot-blot').innerHTML = blotterHTML(); drawChart(); return; }
+      if (e.target.closest('[data-hdayx]')) { st.hday = null; st.tab = 'cal'; el.querySelector('#bot-blot').innerHTML = blotterHTML(); return; }
       const hg = e.target.closest('[data-hgrp]');
       if (hg) { e.stopPropagation(); st.open2 ??= new Set(); if (st.open2.has(hg.dataset.hgrp)) st.open2.delete(hg.dataset.hgrp); else st.open2.add(hg.dataset.hgrp); el.querySelector('#bot-blot').innerHTML = blotterHTML(); return; }
       if (e.target.closest('[data-bshare]')) { shareImage(); return; }
@@ -1189,7 +1247,8 @@ export function createBot(ctx) {
       if (!b) return;
       if (b.dataset.tab2) {
         st.tab = b.dataset.tab2; st.shown = PAGE;
-        if (st.tab === 'hist' || st.tab === 'strat') needArchive();
+        if (st.tab === 'hist' || st.tab === 'strat' || st.tab === 'cal') needArchive();
+        if (st.tab !== 'hist') st.hday = null;
         el.querySelector('#bot-blot').innerHTML = blotterHTML();
         drawChart();
         return;
