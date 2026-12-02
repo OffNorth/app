@@ -13,7 +13,7 @@ import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 import { createLiveMap } from './livemap.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 97; // à garder égal à VERSION ('v97') dans /sw.js
+const APP_BUILD = 98; // à garder égal à VERSION ('v98') dans /sw.js
 const APP_VERSION = `${APP_BUILD} (01/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];
@@ -2879,6 +2879,21 @@ document.addEventListener('keydown', (e) => {
   else if (!$('#alert').hidden) closeAlert();
   else if (!$('#snap').hidden) closeSnapshot();
   else if (!$('#chart').hidden) $('#chart-close').click();
+});
+
+/* ---------- Raccourcis clavier (ordinateur) : 1 à 7 = onglets, / = recherche, F = graphique du bot en plein écran,
+   T = thème, ? = aide. Jamais pendant la saisie dans un champ, ni avec Ctrl / Cmd / Alt. ---------- */
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  const el = e.target;
+  if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+  if (document.querySelector('.snap:not([hidden]), #chart:not([hidden]), .tour')) return; // fenêtre ouverte
+  const tabs = [...document.querySelectorAll('.tabbar [data-tab]')].map((b) => b.dataset.tab);
+  if (/^[1-9]$/.test(e.key) && tabs[Number(e.key) - 1]) { e.preventDefault(); setTab(tabs[Number(e.key) - 1]); return; }
+  if (e.key === '/') { e.preventDefault(); openSearch(); return; }
+  if ((e.key === 'f' || e.key === 'F') && state.tab === 'bot') { e.preventDefault(); document.querySelector('[data-bfs]')?.click(); return; }
+  if (e.key === 't' || e.key === 'T') { e.preventDefault(); $('#theme-btn')?.click(); return; }
+  if (e.key === '?') { e.preventDefault(); toast(t('kb.help')); }
 });
 
 /* ---------- Gestes : pull-to-refresh + balayage entre onglets ---------- */

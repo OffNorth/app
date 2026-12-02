@@ -162,21 +162,29 @@ export function createGlobe(box, h) {
       if (id === hover || id === sel) { ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fillStyle = `${colors.accent}40`; ctx.fill(); }
       ctx.beginPath(); ctx.arc(x, y, open ? 4 : 3.2, 0, Math.PI * 2); ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = open ? 12 : 0; ctx.fill(); ctx.shadowBlur = 0;
       ctx.lineWidth = 1.2; ctx.strokeStyle = colors.bg; ctx.stroke();
-      labels.push({ id, city, x, y, open, ch, rank: (id === sel || id === hover ? 0 : open ? 1 : 2) });
+      // Activité du bot sur cette place : losange mauve, éclair qui s'étend après un nouveau trade
+      const bt = st.bot?.(id);
+      if (bt) {
+        ctx.save(); ctx.translate(x, y - 11); ctx.rotate(Math.PI / 4); ctx.fillStyle = colors.accent; ctx.shadowColor = colors.accent; ctx.shadowBlur = 10; ctx.fillRect(-3, -3, 6, 6); ctx.restore();
+        const age = Date.now() - bt.flash;
+        if (bt.flash && age < 3000) { const k = age / 3000; ctx.beginPath(); ctx.arc(x, y, 6 + k * 40, 0, Math.PI * 2); ctx.strokeStyle = colors.accent; ctx.globalAlpha = 1 - k; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1; }
+      }
+      labels.push({ id, city, x, y, open, ch, bot: bt?.label || '', rank: (id === sel || id === hover ? 0 : bt ? 1 : open ? 1 : 2) });
     }
     labels.sort((a, b) => a.rank - b.rank);
     const taken = [];
-    for (const { id, city, x, y, open, ch } of labels) {
+    for (const { id, city, x, y, open, ch, bot } of labels) {
       { // étiquette : ville (claire si ouverte) et variation du jour
         const pc = st.label(id), strong = open || id === hover || id === sel;
         ctx.font = '600 11px Inter, system-ui, sans-serif';
         const w = Math.max(ctx.measureText(city).width, pc ? 46 : 0) + 10;
-        const box = [x + 5, y - 12, x + 5 + w, y + 13];
+        const box = [x + 5, y - 12, x + 5 + Math.max(w, bot ? ctx.measureText(bot).width + 10 : 0), y + (bot ? 25 : 13)];
         if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
         taken.push(box);
         ctx.font = '600 11px Inter, system-ui, sans-serif';
         ctx.lineWidth = 3; ctx.strokeStyle = colors.bg; ctx.strokeText(city, x + 8, y - 5); ctx.fillStyle = strong ? colors.hi : colors.muted; ctx.fillText(city, x + 8, y - 5);
         if (pc) { ctx.font = '600 10px ui-monospace, Menlo, monospace'; ctx.strokeText(pc, x + 8, y + 7); ctx.fillStyle = ch > 0 ? colors.up : ch < 0 ? colors.down : colors.muted; ctx.fillText(pc, x + 8, y + 7); }
+        if (bot) { ctx.font = '700 9.5px Inter, system-ui, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = colors.bg; ctx.strokeText(bot, x + 8, y + 19); ctx.fillStyle = colors.accent; ctx.fillText(bot, x + 8, y + 19); }
       }
     }
     // Reflet sur le bord

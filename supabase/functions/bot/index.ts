@@ -1,7 +1,7 @@
 // Fonction Edge Supabase « bot » — état en direct du bot de paper trading (simulation, argent fictif).
 //
 // Actions :
-//   GET  ?action=get[&slot=main]                 → public, lecture seule : { data, updated_at }
+//   GET  ?action=get[&slot=main|archive]         → public, lecture seule : { data, updated_at }
 //   POST ?action=put[&slot=main] (x-bot-key)     → le bot publie son état (≤ 400 Ko). La clé est générée par le bot ;
 //                                                   au 1er envoi sur un emplacement, son empreinte SHA-256 est enregistrée,
 //                                                   ensuite seule cette clé peut écrire (aucun secret échangé à la main).
@@ -12,7 +12,7 @@ import postgres from 'npm:postgres@3.4.5';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 2, idle_timeout: 20 });
 const MAX = 400_000;
-const SLOTS = new Set(['main', 'test']);
+const SLOTS = new Set(['main', 'test', 'archive']); // archive : anciens trades des comptes, lus par le site à la demande
 
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -72,6 +72,12 @@ Deno.serve(async (req) => {
       try { data = JSON.parse(text); } catch { return reply({ error: 'JSON invalide' }, 400); }
       if (!data || typeof data !== 'object') return reply({ error: 'état invalide' }, 400);
       const hash = await sha256(key);
+      // Emplacement « archive » : seulement avec la clé déjà enregistrée pour l'état principal (personne d'autre ne
+      // peut le réserver en écrivant le premier)
+      if (slot === 'archive') {
+        const [main] = await sql`select key_hash from marches.bot_live where slot = 'main'`;
+        if (!main || main.key_hash !== hash) return reply({ error: 'clé refusée' }, 403);
+      }
       // 1er envoi : l'empreinte est enregistrée ; ensuite, seule la même clé peut remplacer l'état
       const rows = await sql`
         insert into marches.bot_live (slot, key_hash, data, updated_at)

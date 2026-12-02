@@ -80,6 +80,11 @@ async function binanceCandles(id, tf, yahoo, botBasis) {
 const TVC = { bg: '#0f1217', txt: '#b2b5be', grid: 'rgba(42, 46, 57, 0.55)', line: '#2a2e39', cross: '#9598a1', label: '#363a45',
   up: '#089981', dn: '#f23645', volUp: 'rgba(8, 153, 129, 0.45)', volDn: 'rgba(242, 54, 69, 0.45)', entry: '#2962ff',
   font: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif' };
+const TVC_DARK = { ...TVC };
+const TVC_LIGHT = { ...TVC, bg: '#ffffff', txt: '#131722', grid: 'rgba(42, 46, 57, 0.07)', line: '#e0e3eb', cross: '#9598a1', label: '#6a6d78' };
+const isLight = () => document.documentElement.dataset.theme === 'light';
+/** Couleurs du graphique selon le thème du site (sombre / clair). */
+function applyChartTheme() { Object.assign(TVC, isLight() ? TVC_LIGHT : TVC_DARK); }
 
 /**
  * Zones d'un trade, comme l'outil « position longue / courte » de TradingView : rouge de l'entrée au stop d'origine,
@@ -307,6 +312,18 @@ export function createBot(ctx) {
   const firm = (a) => `<span class="tm-firm tm-firm-${esc(a.id)}">${esc(a.firm)}</span>`;
   const hhmm = (sec) => `${esc(ctx.day(sec * 1000))} ${esc(ctx.time(sec * 1000))}`;
 
+  /**
+   * Archive des challenges précédents : envoyée à part par le bot (emplacement « archive », mis à jour toutes les
+   * 10 min) et chargée seulement quand l'historique, les stratégies, l'image ou le mode TV en ont besoin.
+   */
+  const archOf = (a) => (a.archive?.length ? a.archive : st.arch?.[a.id] || []);
+  async function needArchive() {
+    if (st.archLoading || (st.arch && Date.now() - st.archAt < 600_000)) return;
+    st.archLoading = true;
+    try { const r = await ctx.getJSON('/api/bot?slot=archive'); st.arch = r.body?.data?.accounts || {}; st.archAt = Date.now(); } catch { /* plus tard */ }
+    st.archLoading = false;
+    if (st.el?.isConnected && st.d) { const b = st.el.querySelector('#bot-blot'); if (b && (st.tab === 'hist' || st.tab === 'strat')) b.innerHTML = blotterHTML(); const td = st.el.querySelector('#bot-today'); if (td) td.innerHTML = todayHTML(); }
+  }
   async function load(after) {
     if (st.loading) return;
     st.loading = true;
@@ -315,6 +332,7 @@ export function createBot(ctx) {
       if (r.body.error) throw new Error(r.body.error);
       st.d = r.body.data || null;
       st.err = false;
+      notifyNew(st.d?.events);
     } catch { st.err = true; }
     st.at = Date.now();
     st.loading = false;
@@ -342,6 +360,209 @@ export function createBot(ctx) {
       ${st.d?.version ? `<span class="tm-k">${t('bot.tmVer')}</span><span class="tm-v">${esc(String(st.d.version).slice(0, 7))}</span>` : ''}
       <span class="tm-sp"></span><button type="button" class="tm-tv tm-pdf" data-jumphist>🧾 ${esc(t('bot.tmTabHist'))}</button><a class="tm-tv tm-pdf" href="/docs/strategies-bot.pdf" target="_blank" rel="noopener" title="${esc(t('bot.pdf'))}">📄 PDF</a><a class="tm-tv tm-pdf" href="/docs/weekly-latest.pdf" target="_blank" rel="noopener" title="${esc(t('bot.weekly'))}">📊 ${esc(t('bot.weeklyShort'))}</a><span class="tm-sim">${t('bot.tmSim')}</span>
     </div>`;
+  }
+
+  /* ---------- Aujourd'hui : résultat du jour de chaque compte ---------- */
+  const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; };
+  const dayKey = (sec) => { const d = new Date(sec * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  /** Trades fermés aujourd'hui (heure locale) d'un compte, du plus ancien au plus récent. */
+  const todayOf = (a) => { const t0 = dayStart(); return [...a.closed, ...archOf(a)].filter((x) => x.exitT >= t0).sort((p, q) => p.exitT - q.exitT); };
+  /** Courbe du jour (gain cumulé des trades fermés, puis latent) en petit SVG. */
+  function spark(vals) {
+    if (vals.length < 2) return '<svg class="tm-spark" viewBox="0 0 60 18"><line x1="0" y1="9" x2="60" y2="9" class="z"/></svg>';
+    const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), k = hi - lo || 1;
+    const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * 60).toFixed(1)},${(17 - ((v - lo) / k) * 16).toFixed(1)}`).join(' ');
+    const zero = (17 - ((0 - lo) / k) * 16).toFixed(1);
+    return `<svg class="tm-spark ${vals[vals.length - 1] >= 0 ? 'up' : 'dn'}" viewBox="0 0 60 18"><line x1="0" y1="${zero}" x2="60" y2="${zero}" class="z"/><polyline points="${pts}"/></svg>`;
+  }
+  function todayHTML() {
+    const accts = st.d?.accounts || [];
+    if (!accts.length) return '';
+    let tot = 0, tn = 0, tw = 0;
+    const cards = accts.map((a) => {
+      const tr = todayOf(a);
+      const real = tr.reduce((s, x) => s + (x.pnl || 0), 0), unr = a.unrealized || 0;
+      const w = tr.filter((x) => x.pnl > 0).length;
+      tot += real + unr; tn += tr.length; tw += w;
+      let c = 0; const curve = [0, ...tr.map((x) => (c += x.pnl || 0))]; if (unr) curve.push(c + unr);
+      return `<button type="button" class="tm-day" data-acct="${esc(a.id)}" title="${esc(a.label)}">
+        <span class="tm-day-h">${firm(a)}<span>${esc(tagOf(a) || a.label.replace(/^LucidFlex 50K |^.+ 50K$/, ''))}</span></span>
+        <b class="${cls(real + unr)}">${signed(real + unr)}</b>${spark(curve)}
+        <small>${tr.length ? t('bot.dayTrades', { n: tr.length, w }) : t('bot.dayNone')}${a.open.length ? ` · ${a.open.length} pos` : ''}</small></button>`;
+    }).join('');
+    return `<div class="tm-today"><div class="tm-today-h"><b>${esc(t('bot.today'))}</b><span class="${cls(tot)}">${signed(tot)}</span>
+      <small>${t('bot.dayTrades', { n: tn, w: tw })}</small><span class="tm-sp"></span>
+      <button type="button" class="tm-tv" data-bshare>📸 ${esc(t('bot.share'))}</button><button type="button" class="tm-tv" data-btv aria-pressed="${!!st.tv}">📺 ${esc(t('bot.tvMode'))}</button><button type="button" class="tm-tv" data-bnotif aria-pressed="${notifOn()}" title="${esc(t('bot.notifTip'))}">🔔 ${esc(t('bot.notif'))}</button></div>
+      <div class="tm-days">${cards}</div></div>`;
+  }
+
+  /* ---------- Image du jour à partager (canvas → PNG) ---------- */
+  async function shareImage() {
+    await needArchive();
+    const accts = st.d?.accounts || [];
+    if (!accts.length) return;
+    const W = 1080, rowH = 74, H = 300 + accts.length * rowH + 120;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#0b0d14'); bg.addColorStop(1, '#15112a');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const glow = g.createRadialGradient(W * 0.2, 0, 10, W * 0.2, 0, 600); glow.addColorStop(0, 'rgba(177,151,252,.35)'); glow.addColorStop(1, 'transparent');
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    const UPc = '#2ebd85', DNc = '#f6465d', MUT = '#8794a3', HI = '#eef2f6', ACC = '#b197fc';
+    const plain = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(Math.round(v)).toLocaleString(ctx.locale())} $`;
+    let tot = 0, tn = 0, tw = 0;
+    const rows = accts.map((a) => { const tr = todayOf(a); const v = tr.reduce((s, x) => s + (x.pnl || 0), 0) + (a.unrealized || 0); tot += v; tn += tr.length; tw += tr.filter((x) => x.pnl > 0).length; let c = 0; return { a, v, tr, curve: [0, ...tr.map((x) => (c += x.pnl || 0))] }; });
+    g.fillStyle = ACC; g.fillRect(60, 70, 14, 14);
+    g.font = '700 30px Inter, system-ui, sans-serif'; g.fillStyle = HI; g.fillText(t('bot.shareTitle'), 90, 86);
+    g.font = '500 24px Inter, system-ui, sans-serif'; g.fillStyle = MUT; g.fillText(ctx.day(Date.now()), 60, 130);
+    g.font = '800 76px Inter, system-ui, sans-serif'; g.fillStyle = tot >= 0 ? UPc : DNc; g.fillText(plain(tot), 60, 220);
+    g.font = '500 24px Inter, system-ui, sans-serif'; g.fillStyle = MUT; g.fillText(t('bot.dayTrades', { n: tn, w: tw }), 60, 262);
+    rows.forEach(({ a, v, tr, curve }, i) => {
+      const y = 300 + i * rowH;
+      g.fillStyle = i % 2 ? 'rgba(255,255,255,.025)' : 'rgba(255,255,255,.05)'; g.fillRect(40, y, W - 80, rowH - 8);
+      g.font = '700 22px Inter, system-ui, sans-serif'; g.fillStyle = HI; g.fillText(`${a.firm}${tagOf(a) ? ` · ${tagOf(a)}` : ''}`, 64, y + 32);
+      g.font = '500 18px Inter, system-ui, sans-serif'; g.fillStyle = MUT; g.fillText(tr.length ? t('bot.dayTrades', { n: tr.length, w: tr.filter((x) => x.pnl > 0).length }) : t('bot.dayNone'), 64, y + 56);
+      // mini courbe
+      if (curve.length > 1) {
+        const lo = Math.min(0, ...curve), hi = Math.max(0, ...curve), k = hi - lo || 1;
+        g.beginPath(); curve.forEach((c, j) => { const x = 560 + (j / (curve.length - 1)) * 200, yy = y + 54 - ((c - lo) / k) * 40; if (j) g.lineTo(x, yy); else g.moveTo(x, yy); });
+        g.strokeStyle = v >= 0 ? UPc : DNc; g.lineWidth = 3; g.stroke();
+      }
+      g.font = '800 30px Inter, system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = v > 0 ? UPc : v < 0 ? DNc : MUT; g.fillText(plain(v), W - 64, y + 44); g.textAlign = 'left';
+    });
+    g.font = '500 20px Inter, system-ui, sans-serif'; g.fillStyle = MUT; g.fillText(t('bot.shareFoot'), 60, H - 50);
+    cv.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob); const name = `bot-${dayKey(Date.now() / 1000)}.png`;
+      const d = document.createElement('div'); d.className = 'tm-shot'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+      d.innerHTML = `<div class="tm-shot-c"><img src="${url}" alt="${esc(t('bot.shareTitle'))}"><div class="tm-shot-a"><button type="button" class="tm-tv" data-x>${esc(t('bot.acctsClose'))}</button>${navigator.canShare?.({ files: [new File([blob], name, { type: 'image/png' })] }) ? `<button type="button" class="tm-tv" data-s>${esc(t('bot.shareBtn'))}</button>` : ''}<a class="tm-tv tm-tv-on" href="${url}" download="${name}">⬇ ${esc(t('bot.download'))}</a></div></div>`;
+      const close = () => { d.remove(); URL.revokeObjectURL(url); };
+      d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-x]')) close(); if (e.target.closest('[data-s]')) navigator.share({ files: [new File([blob], name, { type: 'image/png' })] }).catch(() => {}); });
+      d.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      document.body.appendChild(d); d.querySelector('[data-x]').focus();
+    }, 'image/png');
+  }
+
+  /* ---------- Mode TV : plein écran, défile tout seul entre les marchés où le bot travaille ---------- */
+  function tvMarkets() {
+    const t0 = dayStart();
+    const busy = new Set([...allOpen().map(({ p }) => p.market), ...(st.d?.accounts || []).flatMap((a) => a.closed.filter((x) => x.exitT >= t0).map((x) => x.market))]);
+    const list = (st.d?.markets || []).map((m) => m.id).filter((id) => busy.has(id));
+    return list.length ? list : ['nas100', 'gold', 'spx'].filter((id) => st.d?.markets?.some((m) => m.id === id));
+  }
+  function toggleTV(force) {
+    st.tv = force ?? !st.tv;
+    clearInterval(st.tvTimer); st.tvTimer = null;
+    const box = st.el;
+    if (st.tv) {
+      if (box.requestFullscreen && !document.fullscreenElement) box.requestFullscreen().catch(() => box.classList.add('tm-tvmode'));
+      else box.classList.add('tm-tvmode');
+      st.tvTimer = setInterval(() => {
+        if (!st.el?.isConnected) { toggleTV(false); return; }
+        const list = tvMarkets(); const i = list.indexOf(st.market);
+        st.market = list[(i + 1) % list.length]; st.src = 'bot';
+        st.chart?.chart?.remove(); st.chart = null; fill();
+      }, 12_000);
+    } else {
+      box.classList.remove('tm-tvmode');
+      if (document.fullscreenElement === box) document.exitFullscreen?.();
+    }
+    box.querySelector('[data-btv]')?.setAttribute('aria-pressed', String(!!st.tv));
+  }
+  document.addEventListener('fullscreenchange', () => { if (st.tv && document.fullscreenElement !== st.el) toggleTV(false); });
+  // Thème changé : graphique redessiné avec les bonnes couleurs
+  new MutationObserver(() => { if (st.chart && st.el?.isConnected) { st.chart.chart.remove(); st.chart = null; fill(); } })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  /* ---------- Notifications des événements du bot (évaluation réussie, compte perdu, financé, retrait) ----------
+     Affichées par le site lui-même, tant qu'il est ouvert (même en arrière-plan ou application installée) :
+     relevé de l'état du bot toutes les minutes. */
+  const NOTIF_KEY = 'marches:botNotif', SEEN_KEY = 'marches:botEvSeen';
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const lsSet = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* stockage indisponible */ } };
+  function notifOn() { return lsGet(NOTIF_KEY) === '1' && 'Notification' in window && Notification.permission === 'granted'; }
+  function evText(e) {
+    const a = `${e.firm || ''} ${String(e.label || '').replace(/^LucidFlex 50K /, '')}`.trim();
+    return t(`bot.ev.${e.kind}`, { a, n: e.attempt ?? '', v: isNum(e.amount) ? `${Math.round(e.amount).toLocaleString(ctx.locale())} $` : '' });
+  }
+  async function notifyNew(events) {
+    if (!Array.isArray(events) || !events.length) return;
+    const seen = Number(lsGet(SEEN_KEY) || 0);
+    const fresh = events.filter((e) => e.t > seen && Date.now() / 1000 - e.t < 6 * 3600).slice(-3);
+    lsSet(SEEN_KEY, String(Math.max(seen, ...events.map((e) => e.t))));
+    if (!notifOn() || !fresh.length) return;
+    const reg = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
+    for (const e of fresh) {
+      const opts = { body: t('bot.evBody'), tag: `bot-${e.id || e.t}`, data: { url: '/#bot' }, icon: '/icons/apple-touch-icon.png' };
+      try { if (reg?.showNotification) await reg.showNotification(evText(e), opts); else new Notification(evText(e), opts); } catch { /* refusé */ }
+    }
+  }
+  async function toggleNotif() {
+    if (notifOn()) lsSet(NOTIF_KEY, null);
+    else {
+      if (!('Notification' in window)) { alert(t('bot.notifNa')); return; }
+      const perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+      if (perm !== 'granted') { alert(t('bot.notifDenied')); return; }
+      lsSet(NOTIF_KEY, '1');
+      lsSet(SEEN_KEY, String(Math.max(0, ...(st.d?.events || []).map((e) => e.t)))); // pas d'annonce des anciens événements
+    }
+    st.el?.querySelector('[data-bnotif]')?.setAttribute('aria-pressed', String(notifOn()));
+    startNotifPoll();
+  }
+  function startNotifPoll() {
+    clearInterval(st.notifTimer); st.notifTimer = null;
+    if (!notifOn()) return;
+    st.notifTimer = setInterval(async () => {
+      if (st.el?.isConnected) return; // onglet Bot ouvert : déjà relevé par son propre rafraîchissement
+      try { const r = await ctx.getJSON('/api/bot'); notifyNew(r.body?.data?.events); } catch { /* plus tard */ }
+    }, 60_000);
+  }
+  startNotifPoll();
+
+  /* ---------- Calendrier des résultats (12 semaines, un carré par jour) ---------- */
+  function calendarHTML(rows) {
+    const by = new Map();
+    for (const x of rows) { const k = dayKey(x.exitT); const v = by.get(k) || { p: 0, n: 0 }; v.p += x.pnl || 0; v.n++; by.set(k, v); }
+    const end = new Date(); end.setHours(0, 0, 0, 0);
+    const start = new Date(end); start.setDate(start.getDate() - 7 * 12 + 1 - ((end.getDay() + 6) % 7) + 6);
+    while ((start.getDay() + 6) % 7 !== 0) start.setDate(start.getDate() - 1); // lundi
+    const vals = [...by.values()].map((v) => Math.abs(v.p)); const max = Math.max(1, ...vals);
+    const cells = [];
+    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const k = dayKey(d.getTime() / 1000), v = by.get(k);
+      const a = v ? 0.25 + 0.75 * Math.min(1, Math.abs(v.p) / max) : 0;
+      const col = !v ? '' : v.p >= 0 ? `background:color-mix(in srgb, var(--tm-up) ${Math.round(a * 100)}%, transparent)` : `background:color-mix(in srgb, var(--tm-dn) ${Math.round(a * 100)}%, transparent)`;
+      cells.push(`<i style="${col}" title="${esc(ctx.day(d.getTime()))}${v ? ` : ${signed(v.p).replace(/<[^>]+>/g, '')} (${v.n})` : ''}"></i>`);
+    }
+    const days = [...by.entries()].filter(([k]) => k >= dayKey(start.getTime() / 1000));
+    const green = days.filter(([, v]) => v.p > 0).length;
+    return `<div class="tm-cal"><div class="tm-cal-g">${cells.join('')}</div><small>${t('bot.calSum', { g: green, n: days.length })}</small></div>`;
+  }
+
+  /* ---------- Statistiques par stratégie (trades des comptes, sans doublon entre comptes) ---------- */
+  function stratRows() {
+    const seen = new Set(), by = new Map();
+    const now = Date.now() / 1000;
+    for (const a of st.d?.accounts || []) for (const x of [...a.closed, ...archOf(a)]) {
+      const k = `${x.sid}|${x.market}|${Math.round(x.entryT / 60)}`;
+      if (seen.has(k) || !(x.risk > 0)) continue;
+      seen.add(k);
+      const r = x.pnl / x.risk;
+      const s = by.get(x.sid) || { sid: x.sid, name: x.name, markets: new Set(), n: 0, w: 0, r: 0, r7: 0, n7: 0, r30: 0, n30: 0, last: 0 };
+      s.markets.add(x.market); s.n++; if (r > 0) s.w++; s.r += r; s.last = Math.max(s.last, x.exitT);
+      if (now - x.exitT < 7 * 86400) { s.r7 += r; s.n7++; }
+      if (now - x.exitT < 30 * 86400) { s.r30 += r; s.n30++; }
+      by.set(x.sid, s);
+    }
+    return [...by.values()].sort((p, q) => q.r - p.r);
+  }
+  function stratTable() {
+    const rows = stratRows();
+    if (!rows.length) return `<p class="tm-empty">${t('bot.noTrades')}</p>`;
+    const R = (v) => `<span class="${cls(v * 10)}">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} R</span>`;
+    return `<div class="tm-sum">${t('bot.stratNote')}</div><table class="tm-t"><thead><tr><th>${t('bot.strat')}</th><th>${t('bot.market')}</th><th class="r">Trades</th><th class="r">${t('bot.winRate')}</th><th class="r">${t('bot.avgR')}</th><th class="r">7 j</th><th class="r">30 j</th><th class="r">Total</th><th class="r">${t('bot.lastTrade')}</th></tr></thead><tbody>
+      ${rows.map((s) => { const bad = s.n30 >= 5 && s.r30 < 0; return `<tr${bad ? ' class="tm-warn"' : ''}><td title="${esc(s.name || '')}">${bad ? '<i class="tm-flag" title="' + esc(t('bot.stratBad')) + '"></i>' : ''}${esc(s.sid)}</td><td>${[...s.markets].map((m) => esc(code(m))).join(' ')}</td>
+        <td class="r">${s.n}</td><td class="r">${Math.round((s.w / s.n) * 100)} %</td><td class="r">${R(s.r / s.n)}</td><td class="r">${s.n7 ? R(s.r7) : '—'}</td><td class="r">${s.n30 ? R(s.r30) : '—'}</td><td class="r"><b>${R(s.r)}</b></td><td class="r">${esc(ctx.day(s.last * 1000))}</td></tr>`; }).join('')}</tbody></table>`;
   }
 
   /* ---------- Liste des marchés ---------- */
@@ -561,7 +782,10 @@ export function createBot(ctx) {
       const ohlc = document.createElement('div');
       ohlc.className = 'tm-ohlc';
       box.append(host, ohlc);
-      const chart = LWC.createChart(host, { autoSize: true,
+      applyChartTheme();
+      // Axe des prix au format de la langue du site (27 700,00 en français)
+      const nf = new Intl.NumberFormat(ctx.locale(), { minimumFractionDigits: prec, maximumFractionDigits: prec });
+      const chart = LWC.createChart(host, { autoSize: true, localization: { locale: ctx.locale(), priceFormatter: (v) => nf.format(v) },
         layout: { background: { type: 'solid', color: TVC.bg }, textColor: TVC.txt, fontSize: 11, fontFamily: TVC.font, attributionLogo: true },
         grid: { vertLines: { color: TVC.grid }, horzLines: { color: TVC.grid } },
         rightPriceScale: { borderColor: TVC.line, scaleMargins: { top: 0.1, bottom: 0.22 } },
@@ -707,7 +931,7 @@ export function createBot(ctx) {
   function marketTrades(id) {
     const out = [];
     for (const a of st.d?.accounts || []) {
-      for (const x of [...(a.archive || []), ...a.closed]) if (x.market === id) out.push({ ...x, acct: acctName(a) });
+      for (const x of [...archOf(a), ...a.closed]) if (x.market === id) out.push({ ...x, acct: acctName(a) });
       for (const p of a.open) if (p.market === id) out.push({ ...p, acct: acctName(a), exitT: 0, exit: null, pnl: p.pnl });
     }
     return out.sort((p, q) => p.entryT - q.entryT);
@@ -750,13 +974,13 @@ export function createBot(ctx) {
     // historique d'un compte (puces au-dessus du tableau) ou de tous les comptes ensemble ('all')
     const hid = st.tab.startsWith('hist-') ? st.tab.slice(5) : st.hacct || 'all';
     const accs = hid === 'all' ? st.d.accounts : st.d.accounts.filter((x) => x.id === hid);
-    return accs.flatMap((a) => [...a.closed.map((x) => ({ ...x, attempt: a.attempt })), ...(a.archive || [])].map((x) => ({ ...x, acct: acctName(a) })))
+    return accs.flatMap((a) => [...a.closed.map((x) => ({ ...x, attempt: a.attempt })), ...archOf(a)].map((x) => ({ ...x, acct: acctName(a) })))
       .sort((p, q) => q.exitT - p.exitT);
   }
   function tabsHTML() {
     const refused = st.d?.accounts?.find((a) => a.refused)?.refused;
     const tabs = [['pos', `${t('bot.tmTabPos')} <i>${allOpen().length}</i>`], ['hist', t('bot.tmTabHist')],
-      ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
+      ['strat', t('bot.tmTabStrat')], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
     const tabRow = `<div class="tm-tabs" role="tablist">${tabs.map(([v, txt]) => `<button type="button" role="tab" data-tab2="${v}" aria-selected="${st.tab === v}">${txt}</button>`).join('')}</div>`;
     if (st.tab !== 'hist') return tabRow;
     // puces : tous les comptes, ou un seul
@@ -784,15 +1008,36 @@ export function createBot(ctx) {
     const sum = paperMode
       ? t('bot.sumPaper', { n: rows.length, w: Math.round((wins / rows.length) * 100), v: signed(Math.round(total * 10)) })
       : t('bot.sumAcct', { n: rows.length, w: Math.round((wins / rows.length) * 100), v: signed(total) });
-    const shown = rows.slice(0, st.shown);
-    return `<div class="tm-sum">${sum}${paperMode ? ` · ${t('bot.paperNote')}` : ''}</div>
-      <table class="tm-t"><thead><tr><th>${t('bot.tmClosed')}</th>${!paperMode && (st.hacct || 'all') === 'all' ? `<th>${t('bot.acct')}</th>` : ''}${paperMode ? '' : `<th>${t('bot.challenge')}</th>`}<th>${t('bot.market')}</th><th>${t('bot.strat')}</th><th>${t('bot.side')}</th><th class="r">${t('bot.entry')}</th><th class="r">${t('bot.tmExit')}</th><th class="r">${t('bot.result')}</th><th class="r">R</th><th>${t('bot.why')}</th></tr></thead><tbody>
-      ${shown.map((x) => { const v = val(x); const wl = v > 0 ? 'tm-win' : v < 0 ? 'tm-loss' : ''; return `<tr data-mk="${esc(x.market)}" data-te="${x.entryT}" data-tx="${x.exitT}" class="tm-click ${wl}"><td>${hhmm(x.exitT)}</td>
-        ${!paperMode && (st.hacct || 'all') === 'all' ? `<td>${esc(x.acct || '')}</td>` : ''}${paperMode ? '' : `<td>${isNum(x.attempt) ? `#${x.attempt}` : '—'}</td>`}<td><b>${esc(code(x.market))}</b></td><td title="${esc(x.name || '')}">${esc(x.sid)}</td>
+    const multi = !paperMode && (st.hacct || 'all') === 'all';
+    // tous les comptes : même trade (stratégie, marché, sens, entrée et sortie à la minute) regroupé en une ligne
+    let items = rows.map((x) => ({ x, kids: null }));
+    if (multi) {
+      const g = new Map(); items = [];
+      for (const x of rows) {
+        const k = [x.sid, x.market, x.side, Math.round(x.entryT / 60), Math.round(x.exitT / 60)].join('|');
+        const it = g.get(k);
+        if (it) { it.kids.push(x); continue; }
+        const n = { x, kids: [x], k }; g.set(k, n); items.push(n);
+      }
+      for (const it of items) if (it.kids.length > 1) it.x = { ...it.x, pnl: it.kids.reduce((s2, y) => s2 + (y.pnl || 0), 0), risk: it.kids.reduce((s2, y) => s2 + (y.risk || 0), 0), acct: t('bot.nAccts', { n: it.kids.length }) };
+    }
+    st.open2 ??= new Set();
+    const shownItems = items.slice(0, st.shown);
+    const rowHTML = (x, extra = '') => { const v = val(x); const wl = v > 0 ? 'tm-win' : v < 0 ? 'tm-loss' : ''; return `<tr data-mk="${esc(x.market)}" data-te="${x.entryT}" data-tx="${x.exitT}" class="tm-click ${wl} ${extra}"><td>${hhmm(x.exitT)}</td>
+        ${multi ? `<td>${esc(x.acct || '')}</td>` : ''}${paperMode ? '' : `<td>${isNum(x.attempt) ? `#${x.attempt}` : '—'}</td>`}<td><b>${esc(code(x.market))}</b></td><td title="${esc(x.name || '')}">${esc(x.sid)}</td>
         <td><span class="tm-dir">${esc(t(x.side === 'long' ? 'bot.buy' : 'bot.sell'))}</span></td><td class="r">${px(x.entry)}</td><td class="r">${px(x.exit)}</td>
         <td class="r ${cls(paperMode ? x.pnlPct * 100 : x.pnl)}"><b>${paperMode ? ctx.pct(x.pnlPct) : signed(x.pnl)}</b></td>
-        <td class="r">${!paperMode && isNum(x.risk) && x.risk > 0 ? (x.pnl / x.risk).toFixed(2) : '—'}</td><td class="tm-why">${esc(trReason(x.reason))}</td></tr>`; }).join('')}</tbody></table>
-      ${rows.length > st.shown ? `<button type="button" class="tm-more" data-more>${t('bot.more', { n: Math.min(PAGE, rows.length - st.shown), r: rows.length - st.shown })}</button>` : ''}`;
+        <td class="r">${!paperMode && isNum(x.risk) && x.risk > 0 ? (x.pnl / x.risk).toFixed(2) : '—'}</td><td class="tm-why">${esc(trReason(x.reason))}</td></tr>`; };
+    const body = shownItems.map((it) => {
+      if (!it.kids || it.kids.length < 2) return rowHTML(it.x);
+      const open = st.open2.has(it.k);
+      return rowHTML(it.x).replace(`<td>${esc(it.x.acct || '')}</td>`, `<td><button type="button" class="tm-grp" data-hgrp="${esc(it.k)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(it.x.acct)}</button></td>`)
+        + (open ? it.kids.map((y) => rowHTML(y, 'tm-sub')).join('') : '');
+    }).join('');
+    return `${!paperMode ? calendarHTML(rows) : ''}<div class="tm-sum">${sum}${paperMode ? ` · ${t('bot.paperNote')}` : ''}</div>
+      <table class="tm-t"><thead><tr><th>${t('bot.tmClosed')}</th>${!paperMode && (st.hacct || 'all') === 'all' ? `<th>${t('bot.acct')}</th>` : ''}${paperMode ? '' : `<th>${t('bot.challenge')}</th>`}<th>${t('bot.market')}</th><th>${t('bot.strat')}</th><th>${t('bot.side')}</th><th class="r">${t('bot.entry')}</th><th class="r">${t('bot.tmExit')}</th><th class="r">${t('bot.result')}</th><th class="r">R</th><th>${t('bot.why')}</th></tr></thead><tbody>
+      ${body}</tbody></table>
+      ${items.length > st.shown ? `<button type="button" class="tm-more" data-more>${t('bot.more', { n: Math.min(PAGE, items.length - st.shown), r: items.length - st.shown })}</button>` : ''}`;
   }
   function aiTable() {
     const r = st.d?.accounts?.find((a) => a.refused)?.refused;
@@ -804,7 +1049,7 @@ export function createBot(ctx) {
         <td class="r">${px(x.entry)}</td><td class="r">${x.p}%</td><td class="r ${cls(x.pnl)}">${signed(x.pnl)}${x.state === 'open' ? ' <em>*</em>' : ''}</td></tr>`).join('')}</tbody></table>`;
   }
   function blotterHTML() {
-    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : histTable();
+    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : histTable();
     return `${tabsHTML()}<div class="tm-scroll">${body}</div>`;
   }
 
@@ -872,6 +1117,7 @@ export function createBot(ctx) {
     if (!body.querySelector('#bot-chart')) {
       body.innerHTML = `<div class="tm-grid">
         <div class="tm-status" id="bot-status"></div>
+        <section class="tm-panel tm-todayp" id="bot-today"></section>
         <aside class="tm-panel tm-watch" id="bot-watch"></aside>
         <section class="tm-panel tm-main"><div id="bot-cbar"></div><div id="bot-chart" class="tm-chart"></div>
           <div class="tm-legend" id="bot-legend">${t('bot.legend')}</div></section>
@@ -881,6 +1127,7 @@ export function createBot(ctx) {
       </div>`;
     }
     body.querySelector('#bot-status').innerHTML = statusHTML();
+    body.querySelector('#bot-today').innerHTML = todayHTML();
     body.querySelector('#bot-watch').innerHTML = watchHTML();
     body.querySelector('#bot-cbar').innerHTML = chartBarHTML();
     body.querySelector('#bot-accts').innerHTML = accountsHTML();
@@ -905,6 +1152,7 @@ export function createBot(ctx) {
     el.onclick = (e) => {
       if (e.target.closest('[data-pine]')) { openPine(); return; }
       if (e.target.closest('[data-jumphist]')) {
+        needArchive();
         st.tab = 'hist'; st.shown = PAGE;
         el.querySelector('#bot-blot').innerHTML = blotterHTML(); drawChart();
         el.querySelector('#bot-blot')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -923,6 +1171,11 @@ export function createBot(ctx) {
         el.querySelector('#bot-accts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
+      const hg = e.target.closest('[data-hgrp]');
+      if (hg) { e.stopPropagation(); st.open2 ??= new Set(); if (st.open2.has(hg.dataset.hgrp)) st.open2.delete(hg.dataset.hgrp); else st.open2.add(hg.dataset.hgrp); el.querySelector('#bot-blot').innerHTML = blotterHTML(); return; }
+      if (e.target.closest('[data-bshare]')) { shareImage(); return; }
+      if (e.target.closest('[data-bnotif]')) { toggleNotif(); return; }
+      if (e.target.closest('[data-btv]')) { toggleTV(); return; }
       const bz = e.target.closest('[data-bz]');
       if (bz) { st.zmode = bz.dataset.bz; try { localStorage.setItem(ZONES_KEY, st.zmode); } catch { /* stockage indisponible */ } el.querySelector('#bot-cbar').innerHTML = chartBarHTML(); drawChart(); return; }
       if (e.target.closest('[data-bfs]')) {
@@ -936,6 +1189,7 @@ export function createBot(ctx) {
       if (!b) return;
       if (b.dataset.tab2) {
         st.tab = b.dataset.tab2; st.shown = PAGE;
+        if (st.tab === 'hist' || st.tab === 'strat') needArchive();
         el.querySelector('#bot-blot').innerHTML = blotterHTML();
         drawChart();
         return;

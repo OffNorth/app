@@ -46,10 +46,40 @@ function sun(now) {
   return { dec, lon };
 }
 
+// Marché du bot → place boursière où il s'affiche
+const BOT_PLACE = { nas100: 'spx', spx: 'spx', dow: 'spx', russell: 'spx', nasx: 'spx', googl: 'spx', pltr: 'spx', lly: 'spx', ba: 'spx', tlt: 'spx',
+  gold: 'ftse', silver: 'ftse', eurusd: 'dax' };
+
 export function createLiveMap(h) {
   // h : { t, esc, fmtLevel, fmtPct, indexName, country, marketClock, cdHTML, onOpen(item), reduced() }
   let world = null, loading = false, root = null, proj = null, items = [], tip = null, timer = null, sel = null;
   let globe = null, openSet = new Set();
+  // Activité du bot : { place: { pos, trades } } ; éclair (heure) quand un nouveau trade s'ouvre ou se ferme
+  let botAct = {}, botSeen = null, botTimer = null; const flash = {};
+  async function loadBot() {
+    if (!root?.isConnected || document.hidden) return;
+    let d = null;
+    try { const r = await fetch('/api/bot', { cache: 'no-store' }); d = r.ok ? (await r.json())?.data : null; } catch { /* plus tard */ }
+    if (!d?.accounts) return;
+    const t0 = (() => { const x = new Date(); x.setHours(0, 0, 0, 0); return x.getTime() / 1000; })();
+    const act = {}, keys = new Set(), seenPos = new Set(), seenTr = new Set();
+    for (const a of d.accounts) {
+      for (const p of a.open || []) {
+        const k = `o|${p.market}|${p.sid}|${Math.round((p.entryT || 0) / 60)}`; keys.add(k);
+        const pl = BOT_PLACE[p.market]; if (!pl || seenPos.has(k)) continue; seenPos.add(k);
+        (act[pl] ||= { pos: 0, trades: 0 }).pos++;
+      }
+      for (const x of a.closed || []) {
+        if (x.exitT < t0) continue;
+        const k = `c|${x.market}|${x.sid}|${Math.round(x.entryT / 60)}`; keys.add(k);
+        const pl = BOT_PLACE[x.market]; if (!pl || seenTr.has(k)) continue; seenTr.add(k);
+        (act[pl] ||= { pos: 0, trades: 0 }).trades++;
+      }
+    }
+    if (botSeen) for (const k of keys) if (!botSeen.has(k)) { const pl = BOT_PLACE[k.split('|')[1]]; if (pl) flash[pl] = Date.now(); }
+    botSeen = keys; botAct = act;
+    paint();
+  }
   const uid = Math.random().toString(36).slice(2, 7); // identifiants SVG propres à chaque carte (accueil, indices)
   const MODE_KEY = h.modeKey || 'marches:mapMode';
   let mode = (() => { try { return localStorage.getItem(MODE_KEY) || h.defaultMode || 'globe'; } catch { return h.defaultMode || 'globe'; } })();
@@ -238,7 +268,7 @@ export function createLiveMap(h) {
     globe = createGlobe(root.querySelector('#lm-globe'), {
       places: PLACES, links: LINKS, heat: h.heat, onZoom: (k) => { if (mode === 'globe') showZ(k); }, onWheelHint: wheelHint, mapIndex: h.mapIndex, reduced: () => !!h.reduced?.(),
       sun: (now) => { const v = sun(now); return { lon: v.lon, decDeg: v.dec / RAD }; },
-      state: () => ({ items, openSet, pct: (id) => items.find((y) => y.id === id)?.changePct, label: (id) => { const x = items.find((y) => y.id === id); return x && !x.outdated && Number.isFinite(x.changePct) ? h.fmtPct(x.changePct) : ''; } }),
+      state: () => ({ items, openSet, bot: (id) => (botAct[id] ? { label: botLabel(botAct[id]), flash: flash[id] || 0 } : null), pct: (id) => items.find((y) => y.id === id)?.changePct, label: (id) => { const x = items.find((y) => y.id === id); return x && !x.outdated && Number.isFinite(x.changePct) ? h.fmtPct(x.changePct) : ''; } }),
       onHover: (id, x, y) => { if (sel) return; if (id) showAt(id, canvasRect(x, y), false); else tip.hidden = true; },
       onPick: (id, x, y) => {
         if (!id) { sel = null; tip.hidden = true; globe.clear(); return; }
@@ -344,6 +374,16 @@ export function createLiveMap(h) {
       g.setAttribute('aria-label', `${h.indexName(x)} · ${open ? h.t('lm.open') : h.t('lm.closed')}${ch == null ? '' : ` · ${h.fmtPct(ch)}`}`);
     }
     root.querySelectorAll('.lm-link').forEach((p) => p.classList.toggle('live', openSet.has(p.dataset.a) || openSet.has(p.dataset.b)));
+    // Carte plate : activité du bot sous la place, éclair pendant 3 s après un nouveau trade
+    for (const g of root.querySelectorAll('.lm-place')) {
+      const b = botAct[g.dataset.ix];
+      let el = g.querySelector('.lm-bot');
+      if (!b) { el?.remove(); g.classList.remove('bot'); continue; }
+      if (!el) { el = document.createElementNS('http://www.w3.org/2000/svg', 'text'); el.setAttribute('class', 'lm-bot'); g.appendChild(el); }
+      el.textContent = botLabel(b);
+      g.classList.add('bot');
+      g.classList.toggle('flash', Date.now() - (flash[g.dataset.ix] || 0) < 3000);
+    }
     globe?.redraw();
     const o = root.querySelector('#lm-open');
     if (o) o.textContent = nAll ? h.t('lm.openN', { n: nOpen, m: nAll }) : '';
@@ -367,11 +407,14 @@ export function createLiveMap(h) {
     }
   }
 
+  function botLabel(b) { return `◆ BOT ${[b.pos ? h.t('lm.botPos', { n: b.pos }) : '', b.trades ? h.t('lm.botTrades', { n: b.trades }) : ''].filter(Boolean).join(' · ')}`; }
+
   return {
     /** Place la carte dans `el` (une seule fois ; les mises à jour gardent les animations). */
     mount(el) {
       if (root === el && root.classList.contains('ready')) return;
       root = el; root.classList.add('livemap');
+      clearInterval(botTimer); botTimer = setInterval(loadBot, 60_000); setTimeout(loadBot, 1500);
       if (world) build(); else { root.innerHTML = `<div class="lm-skel"></div>`; load(); }
     },
     update(list) { items = list || []; paint(); },

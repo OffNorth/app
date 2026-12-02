@@ -5,16 +5,18 @@ import { cached, fetchWithTimeout, json } from './_lib.js';
 
 const FUNCTION_URL = process.env.BOT_FUNCTION_URL || 'https://glvxxxoxcxsxdnbofgqf.supabase.co/functions/v1/bot';
 
-export async function GET() {
+export async function GET(request) {
   try {
     if (process.env.BOT_SAMPLE && !process.env.VERCEL) {
       const { readFile } = await import('node:fs/promises');
       const data = JSON.parse(await readFile(process.env.BOT_SAMPLE, 'utf8'));
       return json({ data: { ...data, at: Date.now() - 20_000 }, updated_at: new Date(Date.now() - 20_000).toISOString() }, 200, 0);
     }
-    const d = await cached('bot', 10_000, () => fetchWithTimeout(`${FUNCTION_URL}?action=get&slot=main`, { timeout: 10000 }));
+    // ?slot=archive : anciens trades des comptes (chargés par le site seulement pour l'historique), mis à jour toutes les 10 min
+    const slot = new URL(request?.url || 'http://x/').searchParams.get('slot') === 'archive' ? 'archive' : 'main';
+    const d = await cached(`bot:${slot}`, slot === 'archive' ? 120_000 : 10_000, () => fetchWithTimeout(`${FUNCTION_URL}?action=get&slot=${slot}`, { timeout: 10000 }));
     if (!d || !('data' in d)) return json({ error: 'Bot indisponible' }, 502, 0);
-    return json(d, 200, 10);
+    return json(d, 200, slot === 'archive' ? 120 : 10);
   } catch (err) {
     return json({ error: 'Bot indisponible', detail: String(err.message || err) }, 502, 0);
   }
