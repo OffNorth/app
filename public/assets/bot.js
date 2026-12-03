@@ -13,7 +13,7 @@ const SRC_KEY = 'marches:botChart';
 const ZONES_KEY = 'marches:botZones'; // zones des trades sur le graphique : récentes, toutes ou aucune
 const readSrc = () => { try { return localStorage.getItem(SRC_KEY) === 'tv' ? 'tv' : 'bot'; } catch { return 'bot'; } };
 const TV = { gold: 'COMEX:GC1!', nas100: 'NASDAQ:NDX', spx: 'SP:SPX', eurusd: 'FX:EURUSD', silver: 'COMEX:SI1!', dow: 'DJ:DJI', russell: 'TVC:RUT', nasx: 'CME_MINI:NQ1!', sol: 'BINANCE:SOLUSDT.P',
-  tlt: 'NASDAQ:TLT', googl: 'NASDAQ:GOOGL', pltr: 'NASDAQ:PLTR', lly: 'NYSE:LLY', ba: 'NYSE:BA' };
+  tlt: 'NASDAQ:TLT', googl: 'NASDAQ:GOOGL', pltr: 'NASDAQ:PLTR', lly: 'NYSE:LLY', ba: 'NYSE:BA', tsla: 'NASDAQ:TSLA', ung: 'AMEX:UNG' };
 // Symboles intégrables dans le widget (les indices et futures n'y sont pas disponibles : CFD équivalents, comme sur FTMO)
 const TV_EMBED = { ...TV, gold: 'OANDA:XAUUSD', nas100: 'CAPITALCOM:US100', spx: 'CAPITALCOM:US500', silver: 'OANDA:XAGUSD', dow: 'CAPITALCOM:US30', russell: 'CAPITALCOM:RTY', btc: 'BINANCE:BTCUSDT.P', eth: 'BINANCE:ETHUSDT.P', nasx: 'CAPITALCOM:US100', sol: 'BINANCE:SOLUSDT.P' };
 // Code court affiché à la place d'un émoji (contrat équivalent)
@@ -607,13 +607,22 @@ export function createBot(ctx) {
     }
     return [...by.values()].sort((p, q) => q.r - p.r);
   }
+  // Résultats attendus (backtest) par stratégie, pour comparer avec le live ; chargés une fois
+  function needBacktest() {
+    if (st.bt !== undefined) return;
+    st.bt = null;
+    fetch('/data/backtest-r.json').then((r) => (r.ok ? r.json() : null)).then((j) => { st.bt = j?.s || {}; const b = el.querySelector('#bot-blot'); if (b && st.tab === 'strat') b.innerHTML = blotterHTML(); }).catch(() => { st.bt = {}; });
+  }
   function stratTable() {
+    needBacktest();
     const rows = stratRows();
     if (!rows.length) return `<p class="tm-empty">${t('bot.noTrades')}</p>`;
     const R = (v) => `<span class="${cls(v * 10)}">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} R</span>`;
-    return `<div class="tm-sum">${t('bot.stratNote')}</div><table class="tm-t"><thead><tr><th>${t('bot.strat')}</th><th>${t('bot.market')}</th><th class="r">Trades</th><th class="r">${t('bot.winRate')}</th><th class="r">${t('bot.avgR')}</th><th class="r">7 j</th><th class="r">30 j</th><th class="r">Total</th><th class="r">${t('bot.lastTrade')}</th></tr></thead><tbody>
+    // Backtest : gain moyen attendu ; ⚠ quand le live (assez de trades) reste nettement en dessous
+    const btCell = (s) => { const b = st.bt?.[s.sid]; if (!b) return '—'; const live = s.r / s.n; const off = s.n >= 20 && live < b.r - 0.1; return `<span title="${esc(t('bot.btRow', { n: b.n, src: b.src }))}">${off ? '⚠ ' : ''}${R(b.r)}</span>`; };
+    return `<div class="tm-sum">${t('bot.stratNote')}</div><table class="tm-t"><thead><tr><th>${t('bot.strat')}</th><th>${t('bot.market')}</th><th class="r">Trades</th><th class="r">${t('bot.winRate')}</th><th class="r">${t('bot.avgR')}</th><th class="r" title="${esc(t('bot.btTip'))}">${t('bot.btCol')}</th><th class="r">7 j</th><th class="r">30 j</th><th class="r">Total</th><th class="r">${t('bot.lastTrade')}</th></tr></thead><tbody>
       ${rows.map((s) => { const bad = s.n30 >= 5 && s.r30 < 0; return `<tr${bad ? ' class="tm-warn"' : ''}><td title="${esc(s.name || '')}">${bad ? '<i class="tm-flag" title="' + esc(t('bot.stratBad')) + '"></i>' : ''}${esc(s.sid)}</td><td>${[...s.markets].map((m) => esc(code(m))).join(' ')}</td>
-        <td class="r">${s.n}</td><td class="r">${Math.round((s.w / s.n) * 100)} %</td><td class="r">${R(s.r / s.n)}</td><td class="r">${s.n7 ? R(s.r7) : '—'}</td><td class="r">${s.n30 ? R(s.r30) : '—'}</td><td class="r"><b>${R(s.r)}</b></td><td class="r">${esc(ctx.day(s.last * 1000))}</td></tr>`; }).join('')}</tbody></table>`;
+        <td class="r">${s.n}</td><td class="r">${Math.round((s.w / s.n) * 100)} %</td><td class="r">${R(s.r / s.n)}</td><td class="r">${btCell(s)}</td><td class="r">${s.n7 ? R(s.r7) : '—'}</td><td class="r">${s.n30 ? R(s.r30) : '—'}</td><td class="r"><b>${R(s.r)}</b></td><td class="r">${esc(ctx.day(s.last * 1000))}</td></tr>`; }).join('')}</tbody></table>`;
   }
 
   /* ---------- Liste des marchés ---------- */

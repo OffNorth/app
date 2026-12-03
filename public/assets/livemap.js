@@ -53,7 +53,7 @@ function sun(now) {
 }
 
 // Marché du bot → place boursière où il s'affiche
-const BOT_PLACE = { nas100: 'spx', spx: 'spx', dow: 'spx', russell: 'spx', nasx: 'spx', googl: 'spx', pltr: 'spx', lly: 'spx', ba: 'spx', tlt: 'spx',
+const BOT_PLACE = { nas100: 'spx', spx: 'spx', dow: 'spx', russell: 'spx', nasx: 'spx', googl: 'spx', pltr: 'spx', lly: 'spx', ba: 'spx', tlt: 'spx', tsla: 'spx', ung: 'spx',
   gold: 'ftse', silver: 'ftse', eurusd: 'dax' };
 
 export function createLiveMap(h) {
