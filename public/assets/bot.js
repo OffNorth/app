@@ -664,6 +664,20 @@ export function createBot(ctx) {
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
     const phase = a.phase === 'funded' ? t('bot.funded') : `${esc(trProgram(a.program))} · ${t('bot.attempt', { n: a.attempt })}`;
     const row = (k, v, extra = '') => `<div class="tm-kv"><span>${k}</span><b>${v}</b>${extra}</div>`;
+    if (a.id === 'llm') { // test paper du trader LLM : pas d'objectif ni de perte max, juste le solde et les trades
+      const cl = a.closed, w = cl.filter((x) => x.pnl > 0).length;
+      return `<section class="tm-acct">
+      <div class="tm-ph">${firm(a)}<span class="tm-ph-t">${esc(a.label)}</span><span class="tm-ph-m">${esc(t('bx.llmPaper'))}${a.enabled ? '' : ` · ${esc(t('bx.llmOff'))}`}</span></div>
+      <div class="tm-eq"><b>${money(a.equity)}</b><span class="${cls(ret * 100)}">${ctx.pct(ret)}</span></div>
+      <div class="tm-kvs">
+        ${row(t('bot.tmBal'), money(a.balance))}
+        ${row(t('bot.tmUnreal'), `<span class="${cls(a.unrealized)}">${signed(a.unrealized)}</span>`, `<em>${a.open.length} pos</em>`)}
+        ${row(t('bot.tmReal'), `<span class="${cls(a.realized)}">${signed(a.realized)}</span>`)}
+        ${row(t('bx.llmTrades'), `${cl.length}`, `<em>${cl.length ? Math.round((w / cl.length) * 100) : 0} % ${esc(t('bot.winRate'))}</em>`)}
+      </div>
+      <div class="tm-curve" data-curve="${esc(a.id)}"></div>
+    </section>`;
+    }
     return `<section class="tm-acct">
       <div class="tm-ph">${firm(a)}<span class="tm-ph-t">${esc(a.label)}</span><span class="tm-ph-m">${phase}</span></div>
       <div class="tm-eq"><b>${money(a.equity)}</b><span class="${cls(ret * 100)}">${ctx.pct(ret)}</span></div>
