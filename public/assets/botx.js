@@ -17,7 +17,7 @@ export const FIRMS = [
 const PALETTE = ['#b197fc', '#2ebd85', '#f6a609', '#4aa3ff', '#f6465d', '#e879f9', '#14b8a6', '#a3a3a3', '#f97316', '#84cc16', '#38bdf8', '#fb7185'];
 
 export function createBotX(h) {
-  const { st, t, esc, cls, money, signed, firm, tagOf, acctName, code, ctx, archOf, dayKey, dayStart, lsGet, lsSet } = h;
+  const { st, t, esc, cls, money, signed, firm, tagOf, acctName, code, ctx, archOf, dayKey, dayStart, lsGet, lsSet, needBacktest } = h;
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
   const accts = () => st.d?.accounts || [];
   const pct = (v, d = 0) => `${(v * 100).toFixed(d)} %`;
@@ -137,6 +137,26 @@ export function createBotX(h) {
     let c = 0; const cap = a.capital || 50000;
     return tr.map((x) => ({ t: x.exitT, v: ((c += x.pnl || 0) / cap) * 100 }));
   }
+  // Écart live − backtest en dollars par compte (30 derniers jours) : pour chaque trade fermé, gain attendu = risque pris × R moyen du backtest de la stratégie
+  function gapTable() {
+    needBacktest?.();
+    const bt = st.bt; if (!bt) return '';
+    const since = Date.now() / 1000 - 30 * 86400;
+    const rows = accts().map((a) => {
+      let live = 0, exp = 0, n = 0;
+      for (const x of [...a.closed, ...archOf(a)]) {
+        if (!isNum(x.exitT) || x.exitT < since || !(x.risk > 0) || !bt[x.sid]) continue;
+        live += x.pnl || 0; exp += x.risk * bt[x.sid].r; n++;
+      }
+      return { a, live, exp, n, gap: live - exp };
+    }).filter((r) => r.n).sort((p, q) => p.gap - q.gap);
+    if (!rows.length) return '';
+    const tot = rows.reduce((o, r) => ({ live: o.live + r.live, exp: o.exp + r.exp }), { live: 0, exp: 0 });
+    return `<h4 class="bx-h">${esc(t('bx.gapH'))}</h4><div class="tm-sum">${t('bx.gapNote')}</div>
+      <table class="tm-t"><thead><tr><th>${t('bx.gapAcct')}</th><th class="r">${t('bx.gapN')}</th><th class="r">${t('bx.gapExp')}</th><th class="r">${t('bx.gapLive')}</th><th class="r">${t('bx.gapGap')}</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td>${esc(acctName(r.a))}</td><td class="r">${r.n}</td><td class="r">${signed(Math.round(r.exp))}</td><td class="r ${cls(r.live)}">${signed(r.live)}</td><td class="r ${cls(r.gap)}"><b>${signed(Math.round(r.gap))}</b></td></tr>`).join('')}
+      <tr><td><b>${esc(t('bx.gapTot'))}</b></td><td class="r"></td><td class="r">${signed(Math.round(tot.exp))}</td><td class="r ${cls(tot.live)}">${signed(tot.live)}</td><td class="r ${cls(tot.live - tot.exp)}"><b>${signed(Math.round(tot.live - tot.exp))}</b></td></tr></tbody></table>`;
+  }
   function compareTab() {
     const list = accts();
     if (!list.length) return `<p class="tm-empty">${esc(t('bot.noAcct'))}</p>`;
@@ -161,7 +181,7 @@ export function createBotX(h) {
     return `<div class="tm-sum">${t('bx.cmpNote')}</div><div class="bx-chips">${chips}</div><div class="bx-per">${per}</div>
       ${curves.length ? `<svg class="bx-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('bx.cmpTitle'))}">${ticks}${lines}</svg>
       <div class="bx-leg">${curves.map((c) => `<span><i style="background:${c.col}"></i>${esc(acctName(c.a))} <b class="${cls(c.pts[c.pts.length - 1].v * 100)}">${c.pts[c.pts.length - 1].v >= 0 ? '+' : '−'}${Math.abs(c.pts[c.pts.length - 1].v).toFixed(2)} %</b></span>`).join('')}</div>` : `<p class="tm-empty">${esc(t('bx.cmpNone'))}</p>`}
-      <h4 class="bx-h">${esc(t('bx.firmsH'))}</h4><div class="tm-sum">${t('bx.firmsNote')}</div>
+      ${gapTable()}<h4 class="bx-h">${esc(t('bx.firmsH'))}</h4><div class="tm-sum">${t('bx.firmsNote')}</div>
       <table class="tm-t"><thead><tr><th>${t('bx.firm')}</th><th class="r">${t('bx.ok30')}</th><th class="r">${t('bx.med')}</th><th class="r">${t('bx.bought')}</th><th class="r">${t('bx.cost')}</th><th class="r">${t('bx.lost')}</th><th class="r">${t('bx.pay')}</th><th class="r">${t('bx.net')}</th></tr></thead><tbody>
       ${FIRMS.map((f) => `<tr><td><b>${esc(f.name)}</b></td><td class="r">${f.ok30} %</td><td class="r">${f.med} ${esc(t('bx.days'))}</td><td class="r">${f.bought.toFixed(1)}</td><td class="r">${usd0(f.cost)}</td><td class="r ${f.lost > 75 ? 'dn' : ''}">${f.lost} %</td><td class="r">${usd0(f.pay)}</td><td class="r up">+${usd0(f.net)}</td></tr>`).join('')}</tbody></table>`;
   }

@@ -369,7 +369,7 @@ export function createBot(ctx) {
   const dayKey = (sec) => { const d = new Date(sec * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   /** Trades fermés aujourd'hui (heure locale) d'un compte, du plus ancien au plus récent. */
   const todayOf = (a) => { const t0 = dayStart(); return [...a.closed, ...archOf(a)].filter((x) => x.exitT >= t0).sort((p, q) => p.exitT - q.exitT); };
-  const bx = createBotX({ st, t, esc, cls, money, signed, firm, tagOf, acctName, code, ctx, archOf, dayKey, dayStart, lsGet: (k) => lsGet(k), lsSet: (k, v) => lsSet(k, v), notifOn: () => notifOn() });
+  const bx = createBotX({ st, t, esc, cls, money, signed, firm, tagOf, acctName, code, ctx, archOf, dayKey, dayStart, lsGet: (k) => lsGet(k), lsSet: (k, v) => lsSet(k, v), notifOn: () => notifOn(), needBacktest: () => needBacktest() });
   /** Courbe du jour (gain cumulé des trades fermés, puis latent) en petit SVG. */
   function spark(vals) {
     if (vals.length < 2) return '<svg class="tm-spark" viewBox="0 0 60 18"><line x1="0" y1="9" x2="60" y2="9" class="z"/></svg>';
@@ -624,7 +624,7 @@ export function createBot(ctx) {
   function needBacktest() {
     if (st.bt !== undefined) return;
     st.bt = null;
-    fetch('/data/backtest-r.json').then((r) => (r.ok ? r.json() : null)).then((j) => { st.bt = j?.s || {}; const b = st.el?.querySelector('#bot-blot'); if (b && st.tab === 'strat') b.innerHTML = blotterHTML(); }).catch(() => { st.bt = {}; });
+    fetch('/data/backtest-r.json').then((r) => (r.ok ? r.json() : null)).then((j) => { st.bt = j?.s || {}; const b = st.el?.querySelector('#bot-blot'); if (b && (st.tab === 'strat' || st.tab === 'cmp')) b.innerHTML = blotterHTML(); }).catch(() => { st.bt = {}; });
   }
   function stratTable() {
     needBacktest();
