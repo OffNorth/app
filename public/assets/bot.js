@@ -5,6 +5,8 @@
 // d'entrée, de stop et d'objectif de chaque position, repères des trades clôturés.
 // Mise en page « terminal » : bandeau d'état, liste des marchés, graphique, comptes, blotter à onglets.
 
+import { createBotX } from './botx.js';
+
 const LIB = '/vendor/lightweight-charts/lightweight-charts.standalone.production.js';
 const TFS = ['1m', '5m', '15m', '1h', '1d'];
 const TF_SEC = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '1d': 86400 };
@@ -332,7 +334,7 @@ export function createBot(ctx) {
       if (r.body.error) throw new Error(r.body.error);
       st.d = r.body.data || null;
       st.err = false;
-      notifyNew(st.d?.events);
+      notifyNew(st.d?.events, st.d);
     } catch { st.err = true; }
     st.at = Date.now();
     st.loading = false;
@@ -367,6 +369,7 @@ export function createBot(ctx) {
   const dayKey = (sec) => { const d = new Date(sec * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   /** Trades fermés aujourd'hui (heure locale) d'un compte, du plus ancien au plus récent. */
   const todayOf = (a) => { const t0 = dayStart(); return [...a.closed, ...archOf(a)].filter((x) => x.exitT >= t0).sort((p, q) => p.exitT - q.exitT); };
+  const bx = createBotX({ st, t, esc, cls, money, signed, firm, tagOf, acctName, code, ctx, archOf, dayKey, dayStart, lsGet: (k) => lsGet(k), lsSet: (k, v) => lsSet(k, v), notifOn: () => notifOn() });
   /** Courbe du jour (gain cumulé des trades fermés, puis latent) en petit SVG. */
   function spark(vals) {
     if (vals.length < 2) return '<svg class="tm-spark" viewBox="0 0 60 18"><line x1="0" y1="9" x2="60" y2="9" class="z"/></svg>';
@@ -393,7 +396,7 @@ export function createBot(ctx) {
     return `<div class="tm-today"><div class="tm-today-h"><b>${esc(t('bot.today'))}</b><span class="${cls(tot)}">${signed(tot)}</span>
       <small>${t('bot.dayTrades', { n: tn, w: tw })}</small><span class="tm-sp"></span>
       <button type="button" class="tm-tv" data-bshare>📸 ${esc(t('bot.share'))}</button><button type="button" class="tm-tv" data-btv aria-pressed="${!!st.tv}">📺 ${esc(t('bot.tvMode'))}</button><button type="button" class="tm-tv" data-bnotif aria-pressed="${notifOn()}" title="${esc(t('bot.notifTip'))}">🔔 ${esc(t('bot.notif'))}</button></div>
-      <div class="tm-days">${cards}</div></div>`;
+      ${bx.riskBanner()}<div class="tm-days">${cards}</div>${bx.dayAnalysis()}</div>`;
   }
 
   /* ---------- Image du jour à partager (canvas → PNG) ---------- */
@@ -485,10 +488,20 @@ export function createBot(ctx) {
     const a = `${e.firm || ''} ${String(e.label || '').replace(/^LucidFlex 50K /, '')}`.trim();
     return t(`bot.ev.${e.kind}`, { a, n: e.attempt ?? '', v: isNum(e.amount) ? `${Math.round(e.amount).toLocaleString(ctx.locale())} $` : '' });
   }
-  async function notifyNew(events) {
+  async function notifyNew(events, d) {
+    // alertes de trades (stop touché, objectif pris) : choisies dans l'onglet Alertes, comptes et mode nuit compris
+    try {
+      for (const n of bx.newTrades(d)) {
+        if (!notifOn() || !bx.allow(n.kind, n.a.id)) continue;
+        const reg0 = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
+        const title = t(n.kind === 'stop' ? 'bx.ntStop' : 'bx.ntTp', { a: acctName(n.a), s: n.x.sid, m: code(n.x.market), v: signed(n.x.pnl) });
+        const o = { body: t('bot.evBody'), tag: `bot-t-${n.a.id}-${n.x.sid}-${n.x.entryT}`, data: { url: '/#bot' }, icon: '/icons/apple-touch-icon.png' };
+        try { if (reg0?.showNotification) await reg0.showNotification(title, o); else new Notification(title, o); } catch { /* refusé */ }
+      }
+    } catch { /* alertes de trades facultatives */ }
     if (!Array.isArray(events) || !events.length) return;
     const seen = Number(lsGet(SEEN_KEY) || 0);
-    const fresh = events.filter((e) => e.t > seen && Date.now() / 1000 - e.t < 6 * 3600).slice(-3);
+    const fresh = events.filter((e) => e.t > seen && Date.now() / 1000 - e.t < 6 * 3600 && bx.allow(e.kind, e.acct)).slice(-3);
     lsSet(SEEN_KEY, String(Math.max(seen, ...events.map((e) => e.t))));
     if (!notifOn() || !fresh.length) return;
     const reg = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
@@ -514,7 +527,7 @@ export function createBot(ctx) {
     if (!notifOn()) return;
     st.notifTimer = setInterval(async () => {
       if (st.el?.isConnected) return; // onglet Bot ouvert : déjà relevé par son propre rafraîchissement
-      try { const r = await ctx.getJSON('/api/bot'); notifyNew(r.body?.data?.events); } catch { /* plus tard */ }
+      try { const r = await ctx.getJSON('/api/bot'); notifyNew(r.body?.data?.events, r.body?.data); } catch { /* plus tard */ }
     }, 60_000);
   }
   startNotifPoll();
@@ -611,7 +624,7 @@ export function createBot(ctx) {
   function needBacktest() {
     if (st.bt !== undefined) return;
     st.bt = null;
-    fetch('/data/backtest-r.json').then((r) => (r.ok ? r.json() : null)).then((j) => { st.bt = j?.s || {}; const b = el.querySelector('#bot-blot'); if (b && st.tab === 'strat') b.innerHTML = blotterHTML(); }).catch(() => { st.bt = {}; });
+    fetch('/data/backtest-r.json').then((r) => (r.ok ? r.json() : null)).then((j) => { st.bt = j?.s || {}; const b = st.el?.querySelector('#bot-blot'); if (b && st.tab === 'strat') b.innerHTML = blotterHTML(); }).catch(() => { st.bt = {}; });
   }
   function stratTable() {
     needBacktest();
@@ -619,7 +632,8 @@ export function createBot(ctx) {
     if (!rows.length) return `<p class="tm-empty">${t('bot.noTrades')}</p>`;
     const R = (v) => `<span class="${cls(v * 10)}">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} R</span>`;
     // Backtest : gain moyen attendu ; ⚠ quand le live (assez de trades) reste nettement en dessous
-    const btCell = (s) => { const b = st.bt?.[s.sid]; if (!b) return '—'; const live = s.r / s.n; const off = s.n >= 20 && live < b.r - 0.1; return `<span title="${esc(t('bot.btRow', { n: b.n, src: b.src }))}">${off ? '⚠ ' : ''}${R(b.r)}</span>`; };
+    const btCell = (s) => { const b = st.bt?.[s.sid]; if (!b) return '—'; const live = s.r / s.n; const off = s.n >= 20 && live < b.r - 0.1; const mx = Math.max(0.1, Math.abs(b.r), Math.abs(live)); const w = (v) => Math.max(2, Math.round((Math.abs(v) / mx) * 40));
+      return `<span title="${esc(t('bot.btRow', { n: b.n, src: b.src }))}">${off ? '⚠ ' : ''}${R(b.r)}<span class="bx-evr" aria-hidden="true"><i class="e" style="width:${w(b.r)}px"></i><i class="${live >= 0 ? 'u' : 'd'}" style="width:${s.n >= 5 ? w(live) : 0}px"></i></span></span>`; };
     return `<div class="tm-sum">${t('bot.stratNote')}</div><table class="tm-t"><thead><tr><th>${t('bot.strat')}</th><th>${t('bot.market')}</th><th class="r">Trades</th><th class="r">${t('bot.winRate')}</th><th class="r">${t('bot.avgR')}</th><th class="r" title="${esc(t('bot.btTip'))}">${t('bot.btCol')}</th><th class="r">7 j</th><th class="r">30 j</th><th class="r">Total</th><th class="r">${t('bot.lastTrade')}</th></tr></thead><tbody>
       ${rows.map((s) => { const bad = s.n30 >= 5 && s.r30 < 0; return `<tr${bad ? ' class="tm-warn"' : ''}><td title="${esc(s.name || '')}">${bad ? '<i class="tm-flag" title="' + esc(t('bot.stratBad')) + '"></i>' : ''}${esc(s.sid)}</td><td>${[...s.markets].map((m) => esc(code(m))).join(' ')}</td>
         <td class="r">${s.n}</td><td class="r">${Math.round((s.w / s.n) * 100)} %</td><td class="r">${R(s.r / s.n)}</td><td class="r">${btCell(s)}</td><td class="r">${s.n7 ? R(s.r7) : '—'}</td><td class="r">${s.n30 ? R(s.r30) : '—'}</td><td class="r"><b>${R(s.r)}</b></td><td class="r">${esc(ctx.day(s.last * 1000))}</td></tr>`; }).join('')}</tbody></table>`;
@@ -1041,7 +1055,7 @@ export function createBot(ctx) {
   function tabsHTML() {
     const refused = st.d?.accounts?.find((a) => a.refused)?.refused;
     const tabs = [['pos', `${t('bot.tmTabPos')} <i>${allOpen().length}</i>`], ['hist', t('bot.tmTabHist')],
-      ['cal', `📅 ${t('bot.tmTabCal')}`], ['strat', t('bot.tmTabStrat')], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
+      ['cal', `📅 ${t('bot.tmTabCal')}`], ['strat', t('bot.tmTabStrat')], ['risk', `🛡️ ${t('bx.tabRisk')}`], ['fund', `💼 ${t('bx.tabFund')}`], ['cmp', `📈 ${t('bx.tabCmp')}`], ['alert', `🔔 ${t('bx.tabAlert')}`], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
     const tabRow = `<div class="tm-tabs" role="tablist">${tabs.map(([v, txt]) => `<button type="button" role="tab" data-tab2="${v}" aria-selected="${st.tab === v}">${txt}</button>`).join('')}</div>`;
     if (st.tab !== 'hist' && st.tab !== 'cal') return tabRow;
     // puces : tous les comptes, ou un seul
@@ -1111,7 +1125,7 @@ export function createBot(ctx) {
         <td class="r">${px(x.entry)}</td><td class="r">${x.p}%</td><td class="r ${cls(x.pnl)}">${signed(x.pnl)}${x.state === 'open' ? ' <em>*</em>' : ''}</td></tr>`).join('')}</tbody></table>`;
   }
   function blotterHTML() {
-    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : st.tab === 'cal' ? monthCalHTML() : histTable();
+    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : st.tab === 'cal' ? monthCalHTML() : st.tab === 'risk' ? bx.riskTab() : st.tab === 'fund' ? bx.fundedTab() : st.tab === 'cmp' ? bx.compareTab() : st.tab === 'alert' ? bx.alertsTab() : histTable();
     return `${tabsHTML()}<div class="tm-scroll">${body}</div>`;
   }
 
@@ -1233,6 +1247,14 @@ export function createBot(ctx) {
         el.querySelector('#bot-accts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
+      const ccm = e.target.closest('[data-cmp]');
+      if (ccm) { st.cmp ??= new Set((st.d?.accounts || []).map((a) => a.id)); const id = ccm.dataset.cmp; if (st.cmp.has(id)) st.cmp.delete(id); else st.cmp.add(id); el.querySelector('#bot-blot').innerHTML = blotterHTML(); return; }
+      const cmd = e.target.closest('[data-cmpd]');
+      if (cmd) { st.cmpDays = Number(cmd.dataset.cmpd); el.querySelector('#bot-blot').innerHTML = blotterHTML(); return; }
+      const alk = e.target.closest('[data-alert]');
+      if (alk) { bx.setPref(alk.dataset.alert, alk.checked); return; }
+      const ala = e.target.closest('[data-alert-acct]');
+      if (ala) { bx.setPref(null, ala.checked, ala.dataset.alertAcct); return; }
       const cm = e.target.closest('[data-calm]');
       if (cm) { const c = st.calM; const d = new Date(c.y, c.m + Number(cm.dataset.calm), 1); st.calM = { y: d.getFullYear(), m: d.getMonth() }; el.querySelector('#bot-blot').innerHTML = blotterHTML(); return; }
       const cd = e.target.closest('[data-cday]');
@@ -1256,7 +1278,7 @@ export function createBot(ctx) {
       if (!b) return;
       if (b.dataset.tab2) {
         st.tab = b.dataset.tab2; st.shown = PAGE;
-        if (st.tab === 'hist' || st.tab === 'strat' || st.tab === 'cal') needArchive();
+        if (st.tab === 'hist' || st.tab === 'strat' || st.tab === 'cal' || st.tab === 'cmp' || st.tab === 'fund') needArchive();
         if (st.tab !== 'hist') st.hday = null;
         el.querySelector('#bot-blot').innerHTML = blotterHTML();
         drawChart();

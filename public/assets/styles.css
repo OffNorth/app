@@ -1601,3 +1601,49 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .lm-place.minor .lm-dot { r: 2.8; }
 .lm-place.minor text { display: none; }
 .lm-svg.z2 .lm-place.minor text, .lm-place.minor.on text, .lm-place.minor:focus-visible text { display: inline; }
+
+/* ---------- Bot : risque, financé, analyse du jour, comparaison, alertes (v103) ---------- */
+.bx-banner { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin: 8px 0 2px; padding: 8px 10px; font-size: 12px; line-height: 1.35; border: 1px solid var(--tm-line); border-left-width: 3px; background: var(--tm-bg1); color: var(--tm-txt); cursor: pointer; }
+.bx-banner span { margin-left: auto; flex: none; color: var(--tm-mut); font: 11px var(--tm-mono); }
+.bx-banner.bx-ok { border-left-color: var(--tm-up); }
+.bx-banner.bx-mid { border-left-color: var(--tm-wn, #f6a609); }
+.bx-banner.bx-hi { border-left-color: var(--tm-dn); background: color-mix(in srgb, var(--tm-dn) 9%, var(--tm-bg1)); }
+.bx-bar { display: inline-block; width: 70px; height: 6px; background: var(--tm-bg2); vertical-align: middle; overflow: hidden; border-radius: 3px; }
+.bx-card .bx-bar { display: block; width: 100%; margin: 2px 0 6px; }
+.bx-bar i { display: block; height: 100%; }
+.bx-bar i.bx-ok, .bx-pill.bx-ok { background: var(--tm-up); }
+.bx-bar i.bx-mid, .bx-pill.bx-mid { background: var(--tm-wn, #f6a609); }
+.bx-bar i.bx-hi, .bx-pill.bx-hi { background: var(--tm-dn); }
+.bx-pill { display: inline-block; padding: 1px 8px; font: 700 10px var(--tm-mono); text-transform: uppercase; color: #0b0d14; border-radius: 9px; }
+.bx-h { margin: 14px 0 6px; font: 700 11px var(--tm-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--tm-mut); }
+.bx-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.bx-card { padding: 10px; border: 1px solid var(--tm-line); background: var(--tm-bg1); font-size: 12px; }
+.bx-card.bx-funded { border-color: var(--tm-acc); }
+.bx-card-h { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.bx-card-h em { margin-left: auto; font-size: 10.5px; color: var(--tm-mut); font-style: normal; }
+.bx-kv { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.bx-kv span { color: var(--tm-mut); }
+.bx-note { margin: 6px 0 0; font-size: 11px; color: var(--tm-mut); }
+.bx-an { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--tm-line); background: var(--tm-bg1); font-size: 12.5px; }
+.bx-an ul { margin: 6px 0 4px; padding-left: 18px; }
+.bx-an li { margin: 3px 0; line-height: 1.4; }
+.bx-an small { color: var(--tm-mut); font-size: 10.5px; }
+.bx-chips, .bx-per, .bx-sws { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.bx-chip { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--tm-mono); padding: 4px 9px; border: 1px solid var(--tm-line); color: var(--tm-mut); min-height: 28px; }
+.bx-chip i { width: 9px; height: 9px; border-radius: 50%; }
+.bx-chip[aria-pressed="true"] { color: var(--tm-hi); border-color: var(--tm-hi); }
+.bx-per .tm-grp[aria-pressed="true"] { color: var(--tm-bg0, #000); background: var(--tm-hi); }
+.bx-svg { width: 100%; height: auto; max-height: 320px; }
+.bx-grid { stroke: var(--tm-grid, var(--tm-line)); stroke-width: 1; }
+.bx-zero { stroke: var(--tm-mut); stroke-dasharray: 2 3; }
+.bx-ax { fill: var(--tm-mut); font: 10px var(--tm-mono); }
+.bx-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; margin: 6px 0 4px; }
+.bx-leg i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+.bx-sw { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; min-height: 32px; padding: 0 10px 0 6px; border: 1px solid var(--tm-line); background: var(--tm-bg1); }
+.bx-sw input { accent-color: var(--tm-acc); width: 16px; height: 16px; }
+@media (max-width: 640px) { .bx-banner { flex-wrap: wrap; } .bx-banner span { margin-left: 0; } }
+.bx-evr { display: block; margin-top: 2px; line-height: 0; }
+.bx-evr i { display: block; height: 3px; margin: 1px 0 1px auto; border-radius: 2px; }
+.bx-evr i.e { background: var(--tm-mut); opacity: .6; }
+.bx-evr i.u { background: var(--tm-up); }
+.bx-evr i.d { background: var(--tm-dn); }

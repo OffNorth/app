@@ -1,0 +1,198 @@
+// Onglet Bot, extensions (v103) : risque en cours, comptes financés, analyse de la journée, courbes comparées,
+// comparateur de prop firms, alertes par compte. Tout est calculé côté navigateur à partir de l'état publié par le bot.
+// (simulation, argent fictif)
+
+const GROUP = { gold: 'gold', silver: 'silver', eurusd: 'fx', tlt: 'bond', btc: 'crypto', eth: 'crypto', ung: 'energy', sol: 'crypto' };
+const grp = (m) => GROUP[m] || 'idx'; // indices et actions américaines : un seul risque corrélé
+
+// Comparateur de prop firms : résultats des simulations du bot (nov. 2024 → nov. 2026 pour l'évaluation, 2010–2026 pour le financé,
+// risque d'évaluation 1,5 % par trade et risque financé × 0,33 depuis le 04/12/2026) ; ce ne sont pas des garanties.
+export const FIRMS = [
+  { id: 'bulenox', name: 'Bulenox', ok30: 95, med: 8, bought: 1.81, cost: 34, lost: 58, pay: 932, net: 895 },
+  { id: 'topstep', name: 'Topstep', ok30: 95, med: 10, bought: 2.19, cost: 52, lost: 62, pay: 830, net: 779 },
+  { id: 'apex', name: 'Apex', ok30: 96, med: 8, bought: 1.99, cost: 119, lost: 59, pay: 783, net: 646 },
+  { id: 'tradeify', name: 'Tradeify', ok30: 96, med: 8, bought: 1.99, cost: 197, lost: 83, pay: 936, net: 698 },
+  { id: 'mffu', name: 'MyFundedFutures', ok30: 95, med: 10, bought: 2.19, cost: 202, lost: 64, pay: 770, net: 560 },
+];
+const PALETTE = ['#b197fc', '#2ebd85', '#f6a609', '#4aa3ff', '#f6465d', '#e879f9', '#14b8a6', '#a3a3a3', '#f97316', '#84cc16', '#38bdf8', '#fb7185'];
+
+export function createBotX(h) {
+  const { st, t, esc, cls, money, signed, firm, tagOf, acctName, code, ctx, archOf, dayKey, dayStart, lsGet, lsSet } = h;
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const accts = () => st.d?.accounts || [];
+  const pct = (v, d = 0) => `${(v * 100).toFixed(d)} %`;
+  const usd0 = (v) => `${Math.round(v).toLocaleString(ctx.locale())} $`;
+
+  /* ---------- 1. Risque en cours ---------- */
+  function riskOf(a) {
+    const open = a.open || [];
+    const openRisk = open.reduce((s, p) => s + (p.risk || 0), 0);
+    const margin = Math.max(1, (a.balance ?? a.equity ?? 0) - (a.maxFloor ?? 0)); // jusqu'à la perte max
+    const dayMargin = isNum(a.dailyFloor) ? Math.max(1, (a.balance ?? 0) - a.dailyFloor) : null;
+    const by = new Map();
+    for (const p of open) { const k = `${grp(p.market)}|${p.side}`; const v = by.get(k) || { g: grp(p.market), side: p.side, n: 0, risk: 0, markets: new Set(), sids: new Set() }; v.n++; v.risk += p.risk || 0; v.markets.add(p.market); v.sids.add(p.sid); by.set(k, v); }
+    const stacks = [...by.values()].filter((v) => v.n >= 2).sort((x, y) => y.risk - x.risk);
+    const frac = openRisk / margin;
+    const level = frac >= 0.5 || stacks.some((v) => v.n >= 3) ? 'hi' : frac >= 0.3 || stacks.length ? 'mid' : 'ok';
+    return { a, open, openRisk, margin, dayMargin, frac, stacks, level };
+  }
+  function riskBanner() {
+    const rows = accts().map(riskOf).filter((r) => r.open.length);
+    if (!rows.length) return '';
+    const bad = rows.filter((r) => r.level !== 'ok').sort((p, q) => q.frac - p.frac);
+    const tot = rows.reduce((s, r) => s + r.openRisk, 0);
+    const txt = bad.length ? t('bx.riskWarn', { n: bad.length, a: acctName(bad[0].a), v: usd0(bad[0].openRisk), p: pct(bad[0].frac) }) : t('bx.riskOk', { n: rows.length, v: usd0(tot) });
+    return `<button type="button" class="bx-banner bx-${bad.some((r) => r.level === 'hi') ? 'hi' : bad.length ? 'mid' : 'ok'}" data-tab2="risk">${bad.length ? '⚠️' : '🛡️'} ${esc(txt)}<span>${esc(t('bx.seeRisk'))} ›</span></button>`;
+  }
+  const side = (s) => esc(t(s === 'long' ? 'bot.buy' : 'bot.sell'));
+  function riskTab() {
+    const all = accts().map(riskOf);
+    const rows = all.filter((r) => r.open.length);
+    if (!rows.length) return `<p class="tm-empty">${esc(t('bx.riskNone'))}</p>`;
+    const lv = { ok: t('bx.lvOk'), mid: t('bx.lvMid'), hi: t('bx.lvHi') };
+    return `<div class="tm-sum">${t('bx.riskNote')}</div><table class="tm-t"><thead><tr><th>${t('bot.acct')}</th><th class="r">${t('bx.pos')}</th><th class="r">${t('bx.openRisk')}</th><th class="r">${t('bx.ofMargin')}</th><th class="r">${t('bx.ofDay')}</th><th>${t('bx.stack')}</th><th></th></tr></thead><tbody>
+      ${rows.sort((p, q) => q.frac - p.frac).map((r) => `<tr><td>${firm(r.a)}${tagOf(r.a) ? ` <em>${esc(tagOf(r.a))}</em>` : ''}</td><td class="r">${r.open.length}</td><td class="r"><b>${usd0(r.openRisk)}</b></td>
+        <td class="r"><span class="bx-bar"><i class="bx-${r.level}" style="width:${Math.min(100, r.frac * 100).toFixed(0)}%"></i></span> ${pct(r.frac)}</td>
+        <td class="r">${r.dayMargin ? pct(r.openRisk / r.dayMargin) : '—'}</td>
+        <td>${r.stacks.length ? r.stacks.map((v) => `${esc([...v.markets].map(code).join('/'))} ${side(v.side)} ×${v.n} (${usd0(v.risk)})`).join(' · ') : '—'}</td>
+        <td><span class="bx-pill bx-${r.level}">${esc(lv[r.level])}</span></td></tr>`).join('')}</tbody></table>`;
+  }
+
+  /* ---------- 2. Comptes financés ---------- */
+  function fundedTab() {
+    const list = accts();
+    if (!list.length) return `<p class="tm-empty">${esc(t('bot.noAcct'))}</p>`;
+    const card = (a) => {
+      const funded = a.phase === 'funded';
+      const bal = a.balance ?? a.equity ?? 0;
+      const toFloor = bal - (a.maxFloor ?? 0);
+      const margin = a.maxLoss ? toFloor / a.maxLoss : null;
+      const pay = a.payouts || {};
+      const prog = !funded && isNum(a.progress) ? Math.max(0, Math.min(1, a.progress)) : null;
+      return `<div class="bx-card${funded ? ' bx-funded' : ''}" data-acct="${esc(a.id)}"><div class="bx-card-h">${firm(a)}<span>${esc(tagOf(a) || a.label)}</span><em>${funded ? esc(t('bx.fundedNow')) : esc(t('bx.evalNow', { n: a.attempt ?? 1 }))}</em></div>
+        <div class="bx-kv"><span>${esc(t('bx.balance'))}</span><b>${money(bal)}</b></div>
+        <div class="bx-kv"><span>${esc(t('bx.toFloor'))}</span><b class="${margin !== null && margin < 0.35 ? 'dn' : ''}">${money(toFloor)}${margin !== null ? ` <small>(${pct(Math.max(0, margin))})</small>` : ''}</b></div>
+        ${margin !== null ? `<span class="bx-bar"><i class="bx-${margin < 0.35 ? 'hi' : margin < 0.6 ? 'mid' : 'ok'}" style="width:${Math.max(2, Math.min(100, margin * 100)).toFixed(0)}%"></i></span>` : ''}
+        ${funded ? `<div class="bx-kv"><span>${esc(t('bx.payouts'))}</span><b>${pay.n ?? 0}${a.payoutsMax ? ` / ${a.payoutsMax}` : ''}</b></div>
+        <div class="bx-kv"><span>${esc(t('bx.paid'))}</span><b class="up">${money(pay.paid ?? 0)}</b></div>
+        <div class="bx-kv"><span>${esc(t('bx.trader', { p: a.split ?? 90 }))}</span><b class="up">${money(pay.trader ?? 0)}</b></div>
+        <div class="bx-kv"><span>${esc(t('bx.gainSince'))}</span><b class="${cls(bal - (a.capital ?? 0))}">${signed(bal - (a.capital ?? 0))}</b></div>
+        <p class="bx-note">${esc(t('bx.fundedNote'))}</p>`
+        : `<div class="bx-kv"><span>${esc(t('bx.target'))}</span><b>${prog === null ? '—' : pct(prog)}</b></div>${prog !== null ? `<span class="bx-bar"><i class="bx-ok" style="width:${Math.max(2, prog * 100).toFixed(0)}%"></i></span>` : ''}
+        <div class="bx-kv"><span>${esc(t('bx.attempts'))}</span><b>${a.attempt ?? 1}</b></div>`}</div>`;
+    };
+    const fnd = list.filter((a) => a.phase === 'funded'), ev = list.filter((a) => a.phase !== 'funded');
+    return `<div class="tm-sum">${t('bx.fundedIntro')}</div>${fnd.length ? `<h4 class="bx-h">${esc(t('bx.fundedH'))}</h4><div class="bx-cards">${fnd.map(card).join('')}</div>` : `<p class="tm-empty">${esc(t('bx.noFunded'))}</p>`}
+      <h4 class="bx-h">${esc(t('bx.evalH'))}</h4><div class="bx-cards">${ev.map(card).join('')}</div>`;
+  }
+
+  /* ---------- 3. Analyse de la journée ---------- */
+  function dayAnalysis() {
+    const t0 = dayStart();
+    const distinct = new Map();
+    for (const a of accts()) for (const x of [...a.closed, ...archOf(a)]) {
+      if (x.exitT < t0) continue;
+      const k = `${x.sid}|${x.market}|${Math.round(x.entryT / 60)}`;
+      const v = distinct.get(k) || { x, accts: new Set(), pnl: 0 }; v.accts.add(a.id); v.pnl += x.pnl || 0; distinct.set(k, v);
+    }
+    const trades = [...distinct.values()];
+    const open = riskTotals();
+    if (!trades.length) return open ? `<div class="bx-an"><b>${esc(t('bx.anTitle'))}</b><p>${esc(t('bx.anNone', { n: open.n, v: usd0(open.risk) }))}</p></div>` : '';
+    const tot = trades.reduce((s, v) => s + v.pnl, 0);
+    const losers = trades.filter((v) => v.x.pnl < 0);
+    const lines = [t('bx.anHead', { v: signed(tot), n: trades.length, l: losers.length, a: new Set(trades.flatMap((v) => [...v.accts])).size })];
+    // pari le plus coûteux : même marché et même sens
+    const by = new Map();
+    for (const v of trades) { const k = `${v.x.market}|${v.x.side}`; const g = by.get(k) || { market: v.x.market, side: v.x.side, pnl: 0, n: 0, lost: 0, sids: new Set(), t1: Infinity, t2: 0 }; g.pnl += v.pnl / v.accts.size; g.n++; if (v.x.pnl < 0) g.lost++; g.sids.add(v.x.sid); g.t1 = Math.min(g.t1, v.x.entryT); g.t2 = Math.max(g.t2, v.x.entryT); by.set(k, g); }
+    const worst = [...by.values()].sort((p, q) => p.pnl - q.pnl)[0];
+    if (worst && worst.pnl < 0) {
+      lines.push(t('bx.anWorst', { m: code(worst.market), s: t(worst.side === 'long' ? 'bot.buy' : 'bot.sell'), n: worst.lost, v: signed(worst.pnl) }));
+      if (worst.sids.size >= 2 && worst.lost === worst.n) lines.push(t('bx.anCorr', { n: worst.sids.size, l: [...worst.sids].join(', '), m: code(worst.market) }));
+      else if (worst.n >= 2 && worst.t2 - worst.t1 < 3 * 3600 && worst.lost === worst.n) lines.push(t('bx.anRep', { n: worst.n }));
+    }
+    // stops / objectifs
+    const stops = trades.filter((v) => /stop/i.test(v.x.reason || '')).length, tps = trades.filter((v) => /take|objectif|target/i.test(v.x.reason || '')).length;
+    if (stops || tps) lines.push(t('bx.anExits', { s: stops, p: tps }));
+    // compte qui porte la perte
+    const per = accts().map((a) => ({ a, v: [...a.closed, ...archOf(a)].filter((x) => x.exitT >= t0).reduce((s, x) => s + (x.pnl || 0), 0) })).filter((r) => r.v < 0).sort((p, q) => p.v - q.v);
+    const lossTot = per.reduce((s, r) => s + r.v, 0);
+    if (per[0] && lossTot < 0 && per.length > 1) lines.push(t('bx.anAcct', { a: acctName(per[0].a), p: Math.round((per[0].v / lossTot) * 100) }));
+    // meilleur trade
+    const best = [...trades].sort((p, q) => q.x.pnl - p.x.pnl)[0];
+    if (best && best.x.pnl > 0) lines.push(t('bx.anBest', { s: best.x.sid, m: code(best.x.market), v: signed(best.x.pnl) }));
+    if (open) lines.push(t('bx.anOpen', { n: open.n, v: usd0(open.risk) }));
+    return `<div class="bx-an"><b>${esc(t('bx.anTitle'))}</b><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul><small>${esc(t('bx.anNote'))}</small></div>`;
+  }
+  function riskTotals() {
+    const rows = accts().filter((a) => (a.open || []).length);
+    if (!rows.length) return null;
+    // positions distinctes (les comptes prop firm ouvrent les mêmes) : risque du compte le plus exposé
+    const per = rows.map((a) => a.open.reduce((s, p) => s + (p.risk || 0), 0));
+    return { n: new Set(rows.flatMap((a) => a.open.map((p) => `${p.sid}|${p.market}|${Math.round((p.entryT || 0) / 60)}`))).size, risk: Math.max(...per) };
+  }
+
+  /* ---------- 6. Courbes de capital comparées + 5. comparateur ---------- */
+  function curveOf(a) {
+    const tr = [...a.closed, ...archOf(a)].filter((x) => isNum(x.exitT)).sort((p, q) => p.exitT - q.exitT);
+    let c = 0; const cap = a.capital || 50000;
+    return tr.map((x) => ({ t: x.exitT, v: ((c += x.pnl || 0) / cap) * 100 }));
+  }
+  function compareTab() {
+    const list = accts();
+    if (!list.length) return `<p class="tm-empty">${esc(t('bot.noAcct'))}</p>`;
+    st.cmp ??= new Set(list.map((a) => a.id));
+    const days = st.cmpDays ?? 30;
+    const since = days ? Date.now() / 1000 - days * 86400 : 0;
+    const sel = list.filter((a) => st.cmp.has(a.id));
+    const curves = sel.map((a, i) => ({ a, col: PALETTE[list.indexOf(a) % PALETTE.length], pts: curveOf(a).filter((p) => p.t >= since) }));
+    // origine commune : chaque courbe démarre à 0 au début de la période
+    for (const c of curves) { const base = c.pts.length ? 0 : 0; c.pts = [{ t: since || (c.pts[0]?.t ?? 0), v: base }, ...c.pts]; if (c.pts.length > 1) { const first = curveOf(c.a).filter((p) => p.t < since).pop()?.v ?? 0; c.pts = c.pts.map((p, i) => (i ? { ...p, v: p.v - first } : p)); } }
+    const allp = curves.flatMap((c) => c.pts);
+    const W = 760, H = 260, L = 44, R = 14, T = 12, B = 22;
+    const x0 = Math.min(...allp.map((p) => p.t), Date.now() / 1000), x1 = Date.now() / 1000;
+    const floors = curves.map((c) => (c.a.maxLoss && c.a.capital ? -(c.a.maxLoss / c.a.capital) * 100 : null));
+    const yv = [...allp.map((p) => p.v), 0];
+    const lo = Math.min(...yv, ...floors.filter(isNum)) - 0.2, hi = Math.max(...yv) + 0.2;
+    const X = (tt) => L + ((tt - x0) / Math.max(1, x1 - x0)) * (W - L - R), Y = (v) => T + (1 - (v - lo) / Math.max(0.01, hi - lo)) * (H - T - B);
+    const ticks = [lo, (lo + hi) / 2, hi, 0].map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="bx-grid${v === 0 ? ' bx-zero' : ''}"/><text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" class="bx-ax" text-anchor="end">${v.toFixed(1)} %</text>`).join('');
+    const lines = curves.map((c, i) => `${isNum(floors[i]) ? `<line x1="${L}" x2="${W - R}" y1="${Y(floors[i]).toFixed(1)}" y2="${Y(floors[i]).toFixed(1)}" stroke="${c.col}" stroke-dasharray="3 5" opacity=".45"/>` : ''}<polyline fill="none" stroke="${c.col}" stroke-width="2" stroke-linejoin="round" points="${[...c.pts, { t: x1, v: c.pts[c.pts.length - 1].v }].map((p) => `${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ')}"/>`).join('');
+    const chips = list.map((a, i) => `<button type="button" class="bx-chip" data-cmp="${esc(a.id)}" aria-pressed="${st.cmp.has(a.id)}"><i style="background:${PALETTE[i % PALETTE.length]}"></i>${esc(acctName(a))}</button>`).join('');
+    const per = [[7, '7 j'], [30, '30 j'], [90, '90 j'], [0, t('bx.cmpAll')]].map(([d, l]) => `<button type="button" class="tm-grp" data-cmpd="${d}" aria-pressed="${days === d}">${esc(l)}</button>`).join('');
+    return `<div class="tm-sum">${t('bx.cmpNote')}</div><div class="bx-chips">${chips}</div><div class="bx-per">${per}</div>
+      ${curves.length ? `<svg class="bx-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('bx.cmpTitle'))}">${ticks}${lines}</svg>
+      <div class="bx-leg">${curves.map((c) => `<span><i style="background:${c.col}"></i>${esc(acctName(c.a))} <b class="${cls(c.pts[c.pts.length - 1].v * 100)}">${c.pts[c.pts.length - 1].v >= 0 ? '+' : '−'}${Math.abs(c.pts[c.pts.length - 1].v).toFixed(2)} %</b></span>`).join('')}</div>` : `<p class="tm-empty">${esc(t('bx.cmpNone'))}</p>`}
+      <h4 class="bx-h">${esc(t('bx.firmsH'))}</h4><div class="tm-sum">${t('bx.firmsNote')}</div>
+      <table class="tm-t"><thead><tr><th>${t('bx.firm')}</th><th class="r">${t('bx.ok30')}</th><th class="r">${t('bx.med')}</th><th class="r">${t('bx.bought')}</th><th class="r">${t('bx.cost')}</th><th class="r">${t('bx.lost')}</th><th class="r">${t('bx.pay')}</th><th class="r">${t('bx.net')}</th></tr></thead><tbody>
+      ${FIRMS.map((f) => `<tr><td><b>${esc(f.name)}</b></td><td class="r">${f.ok30} %</td><td class="r">${f.med} ${esc(t('bx.days'))}</td><td class="r">${f.bought.toFixed(1)}</td><td class="r">${usd0(f.cost)}</td><td class="r ${f.lost > 75 ? 'dn' : ''}">${f.lost} %</td><td class="r">${usd0(f.pay)}</td><td class="r up">+${usd0(f.net)}</td></tr>`).join('')}</tbody></table>`;
+  }
+
+  /* ---------- 7. Alertes par compte ---------- */
+  const PREF_KEY = 'marches:botAlerts';
+  const DEF = { failed: true, passed: true, funded: true, payout: true, stop: false, tp: false, night: true, off: {} };
+  function prefs() { try { return { ...DEF, ...JSON.parse(lsGet(PREF_KEY) || '{}') }; } catch { return { ...DEF }; } }
+  function setPref(k, v, acct) { const p = prefs(); if (acct) p.off = { ...p.off, [acct]: !v }; else p[k] = v; lsSet(PREF_KEY, JSON.stringify(p)); }
+  const isNight = () => { const hh = new Date().getHours(); return hh >= 22 || hh < 7; };
+  /** Faut-il annoncer cet événement (type, compte) maintenant ? */
+  function allow(kind, acct) { const p = prefs(); if (p[kind] === false) return false; if (acct && p.off?.[acct]) return false; if (p.night && isNight()) return false; return true; }
+  const seenTr = { set: null };
+  /** Nouveaux trades fermés depuis le dernier relevé : [{ kind: 'stop'|'tp', a, x }] (le premier relevé sert de base) */
+  function newTrades(d) {
+    const keys = new Set(), out = [];
+    for (const a of d?.accounts || []) for (const x of a.closed || []) {
+      const k = `${a.id}|${x.sid}|${x.market}|${Math.round(x.entryT / 60)}`; keys.add(k);
+      if (seenTr.set && !seenTr.set.has(k) && Date.now() / 1000 - x.exitT < 900) out.push({ kind: /stop/i.test(x.reason || '') ? 'stop' : 'tp', a, x });
+    }
+    seenTr.set = keys; return out;
+  }
+  function alertsTab() {
+    const p = prefs();
+    const sw = (k, label) => `<label class="bx-sw"><input type="checkbox" data-alert="${k}" ${p[k] !== false && p[k] ? 'checked' : ''}> ${esc(label)}</label>`;
+    return `<div class="tm-sum">${t('bx.alNote')}</div>
+      <h4 class="bx-h">${esc(t('bx.alTypes'))}</h4><div class="bx-sws">${sw('failed', t('bx.alFailed'))}${sw('passed', t('bx.alPassed'))}${sw('funded', t('bx.alFunded'))}${sw('payout', t('bx.alPayout'))}${sw('stop', t('bx.alStop'))}${sw('tp', t('bx.alTp'))}</div>
+      <h4 class="bx-h">${esc(t('bx.alAccts'))}</h4><div class="bx-sws">${accts().map((a) => `<label class="bx-sw"><input type="checkbox" data-alert-acct="${esc(a.id)}" ${p.off?.[a.id] ? '' : 'checked'}> ${esc(acctName(a))}</label>`).join('')}</div>
+      <h4 class="bx-h">${esc(t('bx.alNightH'))}</h4><div class="bx-sws">${sw('night', t('bx.alNight'))}</div>
+      <p class="bx-note">${esc(t('bx.alState', { s: h.notifOn() ? t('bx.alOn') : t('bx.alOff') }))}</p>`;
+  }
+
+  return { riskBanner, riskTab, fundedTab, dayAnalysis, compareTab, alertsTab, prefs, setPref, allow, newTrades };
+}
