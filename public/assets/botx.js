@@ -157,6 +157,23 @@ export function createBotX(h) {
       ${rows.map((r) => `<tr><td>${esc(acctName(r.a))}</td><td class="r">${r.n}</td><td class="r">${signed(Math.round(r.exp))}</td><td class="r ${cls(r.live)}">${signed(r.live)}</td><td class="r ${cls(r.gap)}"><b>${signed(Math.round(r.gap))}</b></td></tr>`).join('')}
       <tr><td><b>${esc(t('bx.gapTot'))}</b></td><td class="r"></td><td class="r">${signed(Math.round(tot.exp))}</td><td class="r ${cls(tot.live)}">${signed(tot.live)}</td><td class="r ${cls(tot.live - tot.exp)}"><b>${signed(Math.round(tot.live - tot.exp))}</b></td></tr></tbody></table>`;
   }
+  // Quel compte acheter maintenant : classement par gain net attendu (simulation historique), en ecartant une prop firm dont le compte simule perd plus de 3 % sur 30 jours
+  function buyNext() {
+    const since = Date.now() / 1000 - 30 * 86400;
+    const rows = FIRMS.map((f) => {
+      const a = accts().find((x) => x.id === f.id);
+      let ret30 = null;
+      if (a && a.capital) { ret30 = ([...a.closed, ...archOf(a)].filter((x) => isNum(x.exitT) && x.exitT >= since).reduce((s, x) => s + (x.pnl || 0), 0) / a.capital) * 100; }
+      return { f, a, ret30, ok: ret30 === null || ret30 > -3 };
+    }).sort((p, q) => q.f.net - p.f.net);
+    const best = rows.find((r) => r.ok);
+    const fmt = (v) => (v === null ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} %`);
+    return `<h4 class="bx-h">${esc(t('bx.buyH'))}</h4>
+      <div class="bx-banner ${best ? 'ok' : 'mid'}">${best ? t('bx.buyBest', { f: esc(best.f.name), net: usd0(best.f.net), cost: usd0(best.f.cost), r: fmt(best.ret30) }) : esc(t('bx.buyWait'))}</div>
+      <table class="tm-t"><thead><tr><th>${t('bx.firm')}</th><th class="r">${t('bx.net')}</th><th class="r">${t('bx.buy30')}</th><th class="r"></th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td><b>${esc(r.f.name)}</b></td><td class="r up">+${usd0(r.f.net)}</td><td class="r ${r.ret30 === null ? '' : cls(r.ret30)}">${fmt(r.ret30)}</td><td class="r">${r.ok ? '✓' : esc(t('bx.buyBad'))}</td></tr>`).join('')}</tbody></table>
+      <div class="tm-sum">${t('bx.buyNote')}</div>`;
+  }
   function compareTab() {
     const list = accts();
     if (!list.length) return `<p class="tm-empty">${esc(t('bot.noAcct'))}</p>`;
@@ -181,7 +198,7 @@ export function createBotX(h) {
     return `<div class="tm-sum">${t('bx.cmpNote')}</div><div class="bx-chips">${chips}</div><div class="bx-per">${per}</div>
       ${curves.length ? `<svg class="bx-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('bx.cmpTitle'))}">${ticks}${lines}</svg>
       <div class="bx-leg">${curves.map((c) => `<span><i style="background:${c.col}"></i>${esc(acctName(c.a))} <b class="${cls(c.pts[c.pts.length - 1].v * 100)}">${c.pts[c.pts.length - 1].v >= 0 ? '+' : '−'}${Math.abs(c.pts[c.pts.length - 1].v).toFixed(2)} %</b></span>`).join('')}</div>` : `<p class="tm-empty">${esc(t('bx.cmpNone'))}</p>`}
-      ${gapTable()}<h4 class="bx-h">${esc(t('bx.firmsH'))}</h4><div class="tm-sum">${t('bx.firmsNote')}</div>
+      ${buyNext()}${gapTable()}<h4 class="bx-h">${esc(t('bx.firmsH'))}</h4><div class="tm-sum">${t('bx.firmsNote')}</div>
       <table class="tm-t"><thead><tr><th>${t('bx.firm')}</th><th class="r">${t('bx.ok30')}</th><th class="r">${t('bx.med')}</th><th class="r">${t('bx.bought')}</th><th class="r">${t('bx.cost')}</th><th class="r">${t('bx.lost')}</th><th class="r">${t('bx.pay')}</th><th class="r">${t('bx.net')}</th></tr></thead><tbody>
       ${FIRMS.map((f) => `<tr><td><b>${esc(f.name)}</b></td><td class="r">${f.ok30} %</td><td class="r">${f.med} ${esc(t('bx.days'))}</td><td class="r">${f.bought.toFixed(1)}</td><td class="r">${usd0(f.cost)}</td><td class="r ${f.lost > 75 ? 'dn' : ''}">${f.lost} %</td><td class="r">${usd0(f.pay)}</td><td class="r up">+${usd0(f.net)}</td></tr>`).join('')}</tbody></table>`;
   }
