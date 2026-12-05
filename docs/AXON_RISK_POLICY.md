@@ -34,3 +34,10 @@ Données : Hyperliquid réelles, 12 cryptos, bougies 1 h (208 j), 4 h (833 j) et
 - **Funding réel (fundingHistory Hyperliquid, ~800 j)** : contrarien sur extrêmes PF 0,96 ; seuils absolus 1,02 ; avec la tendance 0,98 → pas d'avantage (la stratégie « Contrarien financement » en direct n'a donc pas de base solide).
 - Ajoutées en papier : Donchian 40 j (4 h), Supertrend (1 j), EMA 20/50 (1 j). Les 5 stratégies 15 min d'origine restent pour comparaison ; le backtest montre qu'elles n'ont pas d'avantage.
 - Limites : une seule période de marché (2024-2026, avec phases haussières et baissières), cryptos corrélées, avantage modeste (≈ +0,1 à +0,5 R par trade selon la stratégie), aucune garantie. Le jeu de 6 cryptos du backtest en page (BTC, ETH, SOL + plus gros volumes du moment) peut donner des chiffres différents de la recherche sur 12 (ex. Donchian 1ʳᵉ moitié négative sur ces 6).
+
+## Agent papier serveur 24 h/24 (v115)
+- Fonction Edge Supabase `axon-agent` (projet « marches »), planifiée par pg_cron toutes les 5 min (`axon-paper-tick`). État dans la table `axon_paper` (RLS activée, aucune policy : accès service uniquement ; lecture publique via GET de la fonction).
+- Exécute les 5 stratégies de tendance (momentum 30 j, EMA 50/200, Donchian 40 j en 4 h ; Supertrend et EMA 20/50 en 1 j) avec un compte fictif de 100 000 $ chacune. Décisions d'entrée/sortie uniquement à la clôture des bougies 4 h / 1 j (≥ 1 min après) ; stops suiveurs contrôlés à chaque passage (5 min) au prix de marque Hyperliquid (rempli au prix franchi, jamais mieux).
+- Même code que la page (copie dans `supabase/functions/axon-agent/`, simplifiée aux 5 stratégies). Aucune clé d'échange, aucun ordre réel, aucune exécution réelle possible depuis cette fonction.
+- Arrêt : `update axon_paper set state = jsonb_set(state, '{enabled}', 'false') where id = 'main';` ou `select cron.unschedule('axon-paper-tick');`.
+- Limites : fonction publique en lecture (données fictives) ; un POST public déclencherait un passage (garde-fou : minimum 2 min entre passages) ; l'état ne garde que 300 trades clos par stratégie.
