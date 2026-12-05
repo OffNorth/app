@@ -296,12 +296,12 @@ function renderLiq() {
 
 
 // ====================================================== agent Clawd (papier uniquement)
-const A = (() => { const sv = store.get('axon.agent2', null), old = store.get('axon.agent', null); const books = {}; for (const st of STRATS) books[st.id] = new PaperBook(ACFG, sv?.books?.[st.id] || (st.id === 'trend' && old?.book ? old.book : null)); return { on: false, follow: sv?.follow ?? old?.follow ?? true, books, log: sv?.log || old?.log || [], idx: -1, cur: null, visited: {}, busy: false, lastTick: 0, sel: 'all', sound: sv?.sound ?? false, btcGate: sv?.btcGate ?? false, bt: store.get('axon.bt', null), btBusy: false }; })();
+const A = (() => { const sv = store.get('axon.agent2', null), old = store.get('axon.agent', null); const books = {}; for (const st of STRATS) books[st.id] = new PaperBook(ACFG, sv?.books?.[st.id] || (st.id === 'trend' && old?.book ? old.book : null)); return { on: (sv?.on ?? true) && !Object.values(books).some((b) => b.s.halted === 'kill'), follow: sv?.follow ?? old?.follow ?? true, books, log: sv?.log || old?.log || [], idx: -1, cur: null, visited: {}, busy: false, lastTick: 0, sel: 'all', sound: sv?.sound ?? false, btcGate: sv?.btcGate ?? false, bt: store.get('axon.bt', null), btBusy: false }; })();
 const EMAj = (a, n) => { const k = 2 / (n + 1); let e = a.slice(0, n).reduce((t, x) => t + x, 0) / n; for (let i = n; i < a.length; i++) e = a[i] * k + e * (1 - k); return e; };
 const bookList = () => STRATS.map((st) => ({ ...st, book: A.books[st.id] }));
 let lastTouch = 0; for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { lastTouch = Date.now(); }, true);
 const marksObj = () => Object.fromEntries(S.mids);
-const aSave = () => store.set('axon.agent2', { follow: A.follow, sound: A.sound, btcGate: A.btcGate, books: Object.fromEntries(STRATS.map((st) => [st.id, A.books[st.id].s])), log: A.log.slice(0, 200) });
+const aSave = () => store.set('axon.agent2', { on: A.on, follow: A.follow, sound: A.sound, btcGate: A.btcGate, books: Object.fromEntries(STRATS.map((st) => [st.id, A.books[st.id].s])), log: A.log.slice(0, 200) });
 function aLog(m, lvl = 'info', coin = null) { A.log.unshift({ t: Date.now(), m, lvl, coin }); if (A.log.length > 200) A.log.length = 200; aSave(); if (S.btab === 'agents') renderBottom(); }
 const SPD = { x: null, y: null, el: null };
 const visible = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? r : null; };
@@ -395,7 +395,7 @@ async function spiderStep() {
 }
 function agentCtl(act) {
   const now = Date.now();
-  if (act === 'toggle') { for (const { book } of bookList()) if (book.s.halted === 'kill') book.s.halted = null; A.on = !A.on; spiderWake(A.on); aLog(A.on ? `Clawd démarré : ${STRATS.length} stratégies en parallèle (PAPIER, ${usdK(ACFG.equity0)} fictifs chacune, un compte séparé par stratégie, il se promène lentement et va chercher ses données sur les autres graphiques et panneaux)` : 'Clawd arrêté (les positions ouvertes restent gérées : stop/objectif)'); if (A.on) spiderStep(); }
+  if (act === 'toggle') { for (const { book } of bookList()) if (book.s.halted === 'kill') book.s.halted = null; A.on = !A.on; aSave(); spiderWake(A.on); aLog(A.on ? `Clawd démarré : ${STRATS.length} stratégies en parallèle (PAPIER, ${usdK(ACFG.equity0)} fictifs chacune, un compte séparé par stratégie, il se promène lentement et va chercher ses données sur les autres graphiques et panneaux)` : 'Clawd arrêté (les positions ouvertes restent gérées : stop/objectif)'); if (A.on) spiderStep(); }
   else if (act === 'follow') { A.follow = !A.follow; aSave(); }
   else if (act === 'bt') { runBacktest(); return; }
   else if (act === 'btc') { A.btcGate = !A.btcGate; aLog(A.btcGate ? 'Filtre BTC ACTIVÉ : pas de long si BTC ≤ −3 % sur 24 h, pas de short si BTC ≥ +3 %' : 'Filtre BTC désactivé'); aSave(); }
@@ -541,7 +541,7 @@ async function startApp() {
   if (!S.map.has(S.sym)) S.sym = S.map.has('BTC') ? 'BTC' : S.ctxs[0]?.coin || 'BTC';
   setMobile('chart'); setView('chart'); await loadChart(); subscribeBook(); rebindFlow(); loadRv().then(renderTop); loadXv();
   setInterval(() => { if (liqDirty || S.rtab === 'flow') { if (S.rtab === 'flow' || S.rtab === 'liq') renderRight(); renderTop(); } if (liqDirty) { liqDirty = false; updateMarkers(); } }, 2000);
-  setInterval(spiderStep, 5000); loadSrv(); setInterval(loadSrv, 60000); spiderRest(); $('#spider').addEventListener('click', () => { S.btab = 'agents'; savePrefs(); if (S.hide.bottom) toggleHide('bottom'); renderBottom(); }); setInterval(() => loadChain().then(() => { if (S.rtab === 'chain') renderRight(); renderTop(); }), 60000);
+  setInterval(spiderStep, 5000); if (A.on) { spiderWake(true); aLog('Clawd actif dès l\'ouverture (papier). STOP dans l\'onglet AGENTS pour le mettre en pause.'); } loadSrv(); setInterval(loadSrv, 60000); spiderRest(); $('#spider').addEventListener('click', () => { S.btab = 'agents'; savePrefs(); if (S.hide.bottom) toggleHide('bottom'); renderBottom(); }); setInterval(() => loadChain().then(() => { if (S.rtab === 'chain') renderRight(); renderTop(); }), 60000);
   setInterval(renderClocks, 1000); setInterval(tickUtc, 1000); setInterval(renderStatus, 2000);
   setInterval(loadCtx, 12000); setInterval(() => { loadBot().then(() => { renderBottom(); renderWatch(); }).catch(() => renderStatus()); }, 60000); setInterval(() => loadNews().then(() => { if (S.rtab === 'stream') renderRight(); }), 600000); setInterval(loadRv, 600000); setInterval(() => { if (S.rtab === 'xven') loadXv(); }, 6000);
   setInterval(() => { renderTop(); renderWatch(); if (S.btab === 'positions' || S.btab === 'agents') renderBottom(); const c = S.map.get(S.sym); if (c) renderBar(); }, 3000);
