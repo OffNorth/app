@@ -91,3 +91,8 @@ table { border-collapse: collapse; width: 100%; font-size: 11px; } th, td { padd
   #status { overflow-x: auto; } #palette { padding-top: 6vh; } .ph button.ib { display: none; }
 }
 :focus-visible { outline: 2px solid var(--amb); outline-offset: 1px; }
+.ag-top { display: flex; gap: 6px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; } .ag-top button.on { color: var(--amb); border-color: var(--amb); } .ag-top .warnb { color: var(--down); border-color: #6b2230; }
+.ag-stats { display: flex; gap: 14px; padding: 4px 8px; flex-wrap: wrap; color: var(--mut); font-size: 11px; } .ag-stats b { color: var(--txt); }
+.web { display: flex; align-items: center; flex-wrap: wrap; gap: 0; padding: 4px 8px; } .node { font: 600 10px var(--mono); border: 1px solid var(--line2); padding: 1px 5px; color: var(--mut); cursor: pointer; border-radius: 9px; } .node.vis { color: var(--txt); border-color: #3a4a5c; } .node.cur { color: #000; background: var(--amb); border-color: var(--amb); animation: pulse 1.2s infinite; } .thread { width: 10px; height: 1px; background: var(--line2); display: inline-block; }
+@keyframes pulse { 50% { opacity: .55; } }
+.ag-log { border-top: 1px solid var(--line); max-height: 180px; overflow: auto; } .ag-l { display: grid; grid-template-columns: 62px 1fr; gap: 6px; padding: 1px 8px; font-size: 11px; } .ag-l.warn { color: var(--amb); }

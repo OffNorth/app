@@ -9,6 +9,7 @@ import { realizedVol } from './lib/indicators.js';
 import * as OKX from './lib/okx.js';
 import { LiqStore, liqBuckets } from './lib/liq.js';
 import { FlowTracker } from './lib/flow.js';
+import { signal as agentSignal, PaperBook, CFG as ACFG } from './lib/agent.js';
 import { px as fmtPx, pct as fmtPct, usdK, sgnUsd, ago, esc } from './lib/fmt.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -79,7 +80,7 @@ function startSocket(onStatus) {
   if (sock) { onStatus?.(sock.status); return; }
   sock = new HL.HLSocket({ onStatus: (st) => { onStatus?.(st); if (st === 'stale' || st === 'reconnecting') log(`WebSocket ${st}`, 'warn'); renderTop(); renderStatus(); $('#stale').hidden = !(st === 'stale' || st === 'reconnecting'); } });
   sock.connect();
-  sock.subscribe({ type: 'allMids' }, (d) => { for (const [k, v] of Object.entries(d.mids || {})) { const n = +v; if (n > 0) S.mids.set(k, n); } checkAlerts(); });
+  sock.subscribe({ type: 'allMids' }, (d) => { for (const [k, v] of Object.entries(d.mids || {})) { const n = +v; if (n > 0) S.mids.set(k, n); } checkAlerts(); agentTick(); });
 }
 
 // ====================================================== graphique
@@ -279,6 +280,56 @@ function renderLiq() {
   return `<div class="note" style="border-top:0">Liquidations forcées observées sur <b>OKX</b> (perps USDT). C'est une seule bourse : pas le total du marché. Long liquidé = vente forcée (rouge), short liquidé = achat forcé (vert). * = fenêtre partiellement couverte (rattrapage REST limité à 100 lignes, flux depuis l'ouverture ${new Date(LIQ.since).toISOString().slice(11, 19)}Z).</div>${tbl}<div class="fl-h"><b>TOP 1 H · TOUTES CRYPTOS OKX</b><span class="mut">flux en direct + rattrapage BTC/ETH/SOL/symbole vu</span></div>${topH}<div class="fl-h"><b>FLUX DES LIQUIDATIONS</b><span class="mut">WS ${esc(S.okx.status)}</span></div>${tape}`;
 }
 
+
+// ====================================================== agent « araignée » (papier uniquement)
+const A = (() => { const sv = store.get('axon.agent', null); return { on: false, follow: sv?.follow !== false, book: new PaperBook(ACFG, sv?.book || null), log: sv?.log || [], idx: -1, cur: null, visited: {}, busy: false, lastTick: 0 }; })();
+let lastTouch = 0; for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { lastTouch = Date.now(); }, true);
+const marksObj = () => Object.fromEntries(S.mids);
+const aSave = () => store.set('axon.agent', { follow: A.follow, book: A.book.s, log: A.log.slice(0, 200) });
+function aLog(m, lvl = 'info', coin = null) { A.log.unshift({ t: Date.now(), m, lvl, coin }); if (A.log.length > 200) A.log.length = 200; aSave(); if (S.btab === 'agents') renderBottom(); }
+function patrolList() { const top = [...S.ctxs].filter((c) => c.volUsd >= ACFG.minVolUsd).sort((a, b) => b.volUsd - a.volUsd).slice(0, 12).map((c) => c.coin); for (const m of ['BTC', 'ETH', 'SOL']) if (!top.includes(m) && S.map.has(m)) top.push(m); return top; }
+function agentTick() {
+  const now = Date.now(); if (now - A.lastTick < 1000) return; A.lastTick = now; if (!A.book.s.pos.length) return;
+  const closed = A.book.onTick(marksObj(), now); for (const r of closed) { aLog(`SORTIE ${r.coin} ${r.side} @ ${fmtPx(r.exit)} — ${r.reason} · P&L ${sgnUsd(r.pnl)} (${r.r == null ? '—' : r.r.toFixed(2)}R)`, r.pnl >= 0 ? 'info' : 'warn', r.coin); toast(`Agent : ${r.coin} ${r.reason} ${sgnUsd(r.pnl)}`); }
+  if (closed.length) { aSave(); if (A.book.s.halted === 'daily') aLog('Perte journalière maximale atteinte : plus aucune entrée aujourd\'hui (UTC).', 'warn'); }
+}
+async function spiderStep() {
+  if (!A.on || A.busy) return; A.busy = true;
+  try {
+    const list = patrolList(); if (!list.length) return; A.idx = (A.idx + 1) % list.length; const coin = list[A.idx]; A.cur = coin; A.visited[coin] = Date.now();
+    if (A.follow && Date.now() - lastTouch > 45000 && coin !== S.sym) setSym(coin);
+    const now = Date.now(), marks = marksObj(), chk = A.book.canOpen(coin, now, marks); if (!chk.ok) { aLog(`${coin} : pas d'entrée — ${chk.why}`, 'info', coin); return; }
+    await backfillLiq(coin);
+    const candles = await HL.candles(coin, '15m', now - 15 * 60e3 * 130), c = S.map.get(coin), px = markOf(coin); if (!c || !(px > 0)) { aLog(`${coin} : prix indisponible`, 'warn', coin); return; }
+    const sig = agentSignal(candles, { price: px, fundingAnnPct: c.fundingAnnPct, liq5m: LIQ.window(300e3, { coin }) });
+    if (sig.none) { aLog(`${coin} : ${sig.none}`, 'info', coin); return; }
+    const p = A.book.open({ coin, ...sig, now }, marks); if (!p) { aLog(`${coin} : taille nulle, entrée annulée`, 'warn', coin); return; }
+    aLog(`ENTRÉE ${coin} ${p.side.toUpperCase()} @ ${fmtPx(p.entry)} · stop ${fmtPx(p.stop)} · objectif ${fmtPx(p.target)} · risque ${sgnUsd(-p.riskUsd)} · ${sig.why.join(' ; ')}`, 'info', coin); toast(`Agent (papier) : ${p.side} ${coin} @ ${fmtPx(p.entry)}`); aSave();
+  } catch (e) { aLog(`erreur de patrouille : ${e.message || e}`, 'warn'); } finally { A.busy = false; if (S.btab === 'agents') renderBottom(); }
+}
+function agentCtl(act) {
+  const now = Date.now();
+  if (act === 'toggle') { if (A.book.s.halted === 'kill') A.book.s.halted = null; A.on = !A.on; aLog(A.on ? `Agent démarré (PAPIER, ${usdK(ACFG.equity0)} fictifs, patrouille toutes les 20 s)` : 'Agent arrêté (les positions ouvertes restent gérées : stop/objectif)'); if (A.on) spiderStep(); }
+  else if (act === 'follow') { A.follow = !A.follow; aSave(); }
+  else if (act === 'kill') { A.on = false; A.book.kill(); const r = A.book.flatten(marksObj(), now); aLog(`COUPE-CIRCUIT : agent arrêté, ${r.length} position(s) fermée(s) au prix de marque`, 'warn'); aSave(); }
+  else if (act === 'reset') { if (!confirm('Remettre l\'agent à zéro (capital fictif, historique, journal) ?')) return; A.on = false; A.book = new PaperBook(ACFG); A.log = []; A.visited = {}; aSave(); }
+  renderBottom();
+}
+function renderAgents() {
+  const marks = marksObj(), bk = A.book, eq = bk.equity(marks), un = bk.unrealized(marks), st = bk.stats(), halted = bk.s.halted, list = patrolList();
+  const web = list.map((c) => { const age = A.visited[c] ? Date.now() - A.visited[c] : null; return `<span class="node ${c === A.cur && A.on ? 'cur' : age != null && age < 120e3 ? 'vis' : ''}" data-sym="${esc(c)}" title="${age == null ? 'pas encore visité' : 'visité il y a ' + ago(age)}">${esc(c)}</span>`; }).join('<i class="thread"></i>');
+  const pos = bk.s.pos.map((p) => { const m = marks[p.coin], pnl = m > 0 ? (p.side === 'long' ? 1 : -1) * (m - p.entry) * p.qty : null; return `<tr><td><b>${esc(p.coin)}</b></td><td class="${p.side === 'long' ? 'up' : 'down'}">${p.side}</td><td class="r mono">${fmtPx(p.entry)}</td><td class="r mono">${fmtPx(m)}</td><td class="r mono">${fmtPx(p.stop)}</td><td class="r mono">${fmtPx(p.target)}</td><td class="r mono">${usdK(p.notional)}</td><td class="r mono ${cls(pnl)}">${pnl == null ? '—' : sgnUsd(pnl)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Aucune position ouverte.</td></tr>';
+  const hist = [...bk.s.closed].reverse().slice(0, 10).map((r) => `<tr><td class="mono mut">${new Date(r.exitT).toISOString().slice(5, 16).replace('T', ' ')}</td><td><b>${esc(r.coin)}</b></td><td class="${r.side === 'long' ? 'up' : 'down'}">${r.side}</td><td class="r mono">${fmtPx(r.entry)}</td><td class="r mono">${fmtPx(r.exit)}</td><td class="r mono ${cls(r.pnl)}">${sgnUsd(r.pnl)}</td><td class="r mono">${r.r == null ? '—' : r.r.toFixed(2) + 'R'}</td><td>${esc(r.reason)}</td></tr>`).join('');
+  const logh = A.log.slice(0, 40).map((l) => `<div class="ag-l ${l.lvl}"><span class="mono mut">${new Date(l.t).toISOString().slice(11, 19)}</span><span>${esc(l.m)}</span></div>`).join('') || '<div class="empty">Journal vide. Appuyez sur START : chaque visite, refus et décision apparaît ici avec sa raison.</div>';
+  return `<div class="ag-top"><b class="amb">SPIDER</b><span class="badge on">PAPER</span><span class="badge">LIVE OFF</span><button type="button" data-ag="toggle" class="${A.on ? 'on' : ''}">${A.on ? '■ STOP' : '▶ START'}</button><button type="button" data-ag="follow" class="${A.follow ? 'on' : ''}" title="Le graphique suit la crypto visitée (en pause 45 s après votre dernière action)">FOLLOW</button><button type="button" data-ag="kill" class="warnb">KILL &amp; FLATTEN</button><button type="button" data-ag="reset">RESET</button><span class="mut">${halted === 'daily' ? '<b class="down">PAUSE JOURNALIÈRE</b>' : halted === 'kill' ? '<b class="down">COUPE-CIRCUIT</b>' : A.on ? '<b class="up">en patrouille</b>' : 'arrêté'}</span></div>
+<div class="ag-stats"><span>Équité <b class="mono">${usdK(eq)}</b></span><span>P&amp;L <b class="mono ${cls(eq - ACFG.equity0)}">${sgnUsd(eq - ACFG.equity0)}</b></span><span>Non réalisé <b class="mono ${cls(un)}">${sgnUsd(un)}</b></span><span>Trades <b>${st.n}</b></span><span>Gagnants <b>${st.winRate == null ? '—' : st.winRate.toFixed(0) + '%'}</b></span><span>R moyen <b>${st.avgR == null ? '—' : st.avgR.toFixed(2)}</b></span></div>
+<div class="web">${web}</div>
+<table><tr><th>MKT</th><th>SIDE</th><th class="r">ENTRY</th><th class="r">MARK</th><th class="r">STOP</th><th class="r">TARGET</th><th class="r">NOTIONAL</th><th class="r">P&amp;L</th></tr>${pos}</table>
+${hist ? `<table><tr><th>CLOSED</th><th>MKT</th><th>SIDE</th><th class="r">ENTRY</th><th class="r">EXIT</th><th class="r">P&amp;L</th><th class="r">R</th><th>REASON</th></tr>${hist}</table>` : ''}
+<div class="ag-log">${logh}</div>
+<div class="note"><b>PAPIER UNIQUEMENT — argent fictif.</b> Règles fixes (aucune IA, aucun hasard) : tendance EMA20/EMA50 + repli RSI14 sur 15 min, filtres financement et cascade de liquidations OKX, stop ${ACFG.stopAtr}×ATR, objectif ${ACFG.rr}R, risque ${ACFG.riskPct * 100} % par trade, ${ACFG.maxOpen} positions max, levier ≤ ${ACFG.maxLev}×, pause si perte du jour ≥ ${ACFG.dailyLossPct * 100} %, délai ${ACFG.cooldownSec / 60} min par crypto. Prix = marque Hyperliquid ; frais ${ACFG.feeRate * 100} % + glissement ${ACFG.slipBps} bp supposés : les vraies exécutions pourraient différer. L'agent ne tourne que page ouverte. Aucune rentabilité n'est garantie ni démontrée : un résultat papier ne prouve rien. Exécution réelle : désactivée, non implémentée.</div>`;
+}
+
 // ====================================================== panneau de droite
 const EVF = [['all', 'ALL'], ['scan', 'SCAN'], ['liq', 'LIQ'], ['news', 'NEWS'], ['alert', 'ALERT'], ['bot', 'BOT']];
 const RT = [['stream', 'STREAM'], ['flow', 'FLOW'], ['liq', 'LIQ'], ['book', 'BOOK'], ['xven', 'XVEN']];
@@ -313,7 +364,7 @@ function renderRight() {
 
 // ====================================================== panneau du bas
 const BT = [['positions', 'POSITIONS'], ['fills', 'FILLS'], ['alerts', 'ALERTS'], ['agents', 'AGENTS'], ['risk', 'RISK'], ['modules', 'MODULES'], ['log', 'LOG']];
-const MODULES = [['Chart engine', 'live', 'Lightweight Charts + indicateurs maison validés, 14 outils de dessin, 1 s–1 sem'], ['Market data', 'live', 'Hyperliquid REST + WS, reconnexion, statut stale'], ['Scanner', 'live', 'déterministe sur contextes Hyperliquid (4 règles)'], ['Positions / PnL', 'part', 'lecture seule du compte LLM paper du bot ; pas de positions AXON'], ['Risk', 'part', 'lecture + politique documentée ; aucun moteur de blocage (rien à exécuter)'], ['News', 'part', 'titres Yahoo seulement, pas de classement ni de résumé'], ['Order book', 'live', 'Hyperliquid l2Book (profondeur + échelle)'], ['Heatmap / normalisation', 'live', 'volume × variation 24 h ; multi-actifs normalisés'],  ['Liquidations', 'part', 'OKX uniquement (une bourse) : flux WS + rattrapage REST, repères sur le graphique ; pas de total marché'], ['Order flow / CVD', 'part', 'delta des échanges réels : Hyperliquid en direct depuis l\'ouverture, OKX avec rattrapage de 500 échanges'], ['On-chain / baleines', 'todo', 'non implémenté'], ['Options / vol implicite', 'todo', 'non implémenté'], ['Footprint / flux historique', 'block', 'Hyperliquid ne fournit que ~10 échanges récents en REST : pas de footprint ni de CVD historique'], ['Prévisions', 'todo', 'non implémenté — aucune prévision affichée'], ['Agents AXON', 'todo', 'non implémenté ; aucune activité d\'agent simulée'], ['Exécution réelle', 'block', 'désactivée par politique (paper uniquement)']];
+const MODULES = [['Chart engine', 'live', 'Lightweight Charts + indicateurs maison validés, 14 outils de dessin, 1 s–1 sem'], ['Market data', 'live', 'Hyperliquid REST + WS, reconnexion, statut stale'], ['Scanner', 'live', 'déterministe sur contextes Hyperliquid (4 règles)'], ['Positions / PnL', 'part', 'lecture seule du compte LLM paper du bot ; pas de positions AXON'], ['Risk', 'part', 'lecture + politique documentée ; aucun moteur de blocage (rien à exécuter)'], ['News', 'part', 'titres Yahoo seulement, pas de classement ni de résumé'], ['Order book', 'live', 'Hyperliquid l2Book (profondeur + échelle)'], ['Heatmap / normalisation', 'live', 'volume × variation 24 h ; multi-actifs normalisés'],  ['Liquidations', 'part', 'OKX uniquement (une bourse) : flux WS + rattrapage REST, repères sur le graphique ; pas de total marché'], ['Order flow / CVD', 'part', 'delta des échanges réels : Hyperliquid en direct depuis l\'ouverture, OKX avec rattrapage de 500 échanges'], ['On-chain / baleines', 'todo', 'non implémenté'], ['Options / vol implicite', 'todo', 'non implémenté'], ['Footprint / flux historique', 'block', 'Hyperliquid ne fournit que ~10 échanges récents en REST : pas de footprint ni de CVD historique'], ['Prévisions', 'todo', 'non implémenté — aucune prévision affichée'], ['Agent « araignée » (papier)', 'part', 'règles déterministes, argent fictif, journal complet ; exécution réelle absente par politique'], ['Exécution réelle', 'block', 'désactivée par politique (paper uniquement)']];
 function renderBottom() {
   $('#btabs').innerHTML = BT.map(([k, n]) => `<button type="button" role="tab" data-b="${k}" aria-selected="${S.btab === k}">${n}</button>`).join(''); const b = $('#bbody'), acc = S.bot?.accounts?.find((a) => a.id === 'llm');
   const noBot = `<div class="empty">Données du bot indisponibles${S.botErr ? ` (${esc(S.botErr)})` : ''}.</div>`;
@@ -326,7 +377,7 @@ function renderBottom() {
   } else if (S.btab === 'alerts') {
     b.innerHTML = `<table><tr><th>SYMBOL</th><th>CONDITION</th><th>STATE</th><th></th></tr>${S.alerts.map((a) => `<tr><td><b>${esc(a.sym)}</b></td><td class="mono">${a.dir === 'above' ? '≥' : '≤'} ${fmtPx(a.price)}</td><td class="${a.done ? 'mut' : 'amb'}">${a.done ? `triggered ${hhmm(a.firedAt)}Z` : 'armed'}</td><td><button type="button" data-del-alert="${a.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">Aucune alerte. Outil 🔔 sur le graphique ou ALERT &lt;prix&gt; dans la palette.</td></tr>'}</table><div class="note">Alertes évaluées dans ce navigateur sur le flux allMids Hyperliquid : elles ne se déclenchent que page ouverte. Aucune notification externe.</div>`;
   } else if (S.btab === 'agents') {
-    b.innerHTML = `<div class="empty"><b class="amb">AXON AGENTS — NOT IMPLEMENTED</b><br>Aucun agent AXON n'existe encore, donc aucune activité n'est affichée.<br>Seul acteur automatique réel : le trader LLM paper du bot Telegram (BTC/ETH/SOL, argent fictif) — ${acc ? `modèle <span class="mono">${esc(acc.model || '?')}</span>, ${acc.open?.length || 0} position(s) ouverte(s), ${acc.closed?.length || 0} clôturée(s), phase ${esc(acc.phase)}.` : 'indisponible actuellement.'}</div>`;
+    b.innerHTML = renderAgents();
   } else if (S.btab === 'risk') {
     const o = acc?.open || [], gross = o.reduce((s, p) => s + (p.notional || 0), 0), eq = acc?.equity || 0;
     b.innerHTML = `<div class="empty" style="color:var(--txt)"><b class="amb">RISK POLICY (paper)</b><br>• Exécution réelle : <b class="down">DISABLED</b> — AXON ne peut envoyer aucun ordre.<br>• Mode : <b class="up">PAPER</b> par défaut, aucune clé de bourse n'est demandée ni stockée.<br>• Aucune donnée manquante n'est remplacée par une valeur par défaut : elle est affichée « n/a ».<br>${acc ? `• Compte LLM paper : exposition brute <b class="mono">${usdK(gross)}</b>${eq ? ` (${(gross / eq).toFixed(2)}× l'équité)` : ''} · perte max utilisée ${(acc.maxUsed * 100).toFixed(1)} % · ${o.length} position(s), chacune avec stop : ${o.every((p) => p.sl) ? 'oui' : '<b class="down">non</b>'}.` : '• Compte LLM paper : indisponible.'}<br><span class="mut">Document : docs/AXON_RISK_POLICY.md</span></div>`;
@@ -376,9 +427,10 @@ async function startApp() {
   if (!S.map.has(S.sym)) S.sym = S.map.has('BTC') ? 'BTC' : S.ctxs[0]?.coin || 'BTC';
   setMobile('chart'); setView('chart'); await loadChart(); subscribeBook(); rebindFlow(); loadRv().then(renderTop); loadXv();
   setInterval(() => { if (liqDirty || S.rtab === 'flow') { if (S.rtab === 'flow' || S.rtab === 'liq') renderRight(); renderTop(); } if (liqDirty) { liqDirty = false; updateMarkers(); } }, 2000);
+  setInterval(spiderStep, 20000);
   setInterval(renderClocks, 1000); setInterval(tickUtc, 1000); setInterval(renderStatus, 2000);
   setInterval(loadCtx, 12000); setInterval(() => { loadBot().then(() => { renderBottom(); renderWatch(); }).catch(() => renderStatus()); }, 60000); setInterval(() => loadNews().then(() => { if (S.rtab === 'stream') renderRight(); }), 600000); setInterval(loadRv, 600000); setInterval(() => { if (S.rtab === 'xven') loadXv(); }, 6000);
-  setInterval(() => { renderTop(); renderWatch(); if (S.btab === 'positions') renderBottom(); const c = S.map.get(S.sym); if (c) renderBar(); }, 3000);
+  setInterval(() => { renderTop(); renderWatch(); if (S.btab === 'positions' || S.btab === 'agents') renderBottom(); const c = S.map.get(S.sym); if (c) renderBar(); }, 3000);
   window.addEventListener('resize', () => { if (S.view === 'heat') renderHeat(); if (S.view === 'depth') drawDepth(); });
   if (new URLSearchParams(location.search).has('debug')) window.__axon = { S, chart, sock };
 }
@@ -388,6 +440,7 @@ document.addEventListener('click', (e) => {
   if ((el = t.closest('#mnav [data-m]'))) { setMobile(el.dataset.m); return; }
   if ((el = t.closest('[data-pin]'))) { const c = el.dataset.pin; S.pins = S.pins.includes(c) ? S.pins.filter((x) => x !== c) : [...S.pins, c]; savePrefs(); renderWatch(); e.stopPropagation(); return; }
   if ((el = t.closest('#wl-head [data-k]')) && el.dataset.k) { const k = el.dataset.k; S.sort = { k, d: S.sort.k === k ? -S.sort.d : k === 'coin' ? 1 : -1 }; renderWatch(); return; }
+  if ((el = t.closest('[data-ag]'))) { agentCtl(el.dataset.ag); return; }
   if ((el = t.closest('[data-sym]'))) { setSym(el.dataset.sym); return; }
   if ((el = t.closest('[data-tf]'))) { setTf(el.dataset.tf); return; }
   if ((el = t.closest('[data-v]'))) { setView(el.dataset.v); return; }

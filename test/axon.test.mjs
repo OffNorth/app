@@ -144,3 +144,31 @@ test('OkxSocket : abonnement rejoué après reconnexion, routage par canal, pong
   nowV = 30000; timers.at(-1).f(); assert.equal(s.status, 'stale'); socks[0].close(); assert.equal(s.status, 'reconnecting'); timers.at(-1).f(); socks[1].open();
   assert.equal(socks[1].sent.length, 2, 'deux abonnements rejoués'); assert.equal(s.status, 'open');
 });
+
+import { signal, PaperBook, CFG } from '../public/axon/lib/agent.js';
+const mkC = (closes, spread = 1) => closes.map((c, i) => ({ time: 1000 + i * 900, open: c, high: c + spread, low: c - spread, close: c, volume: 1 }));
+// tendance haussière puis repli : EMA20 > EMA50, RSI bas
+const upThenDip = () => { const a = Array.from({ length: 90 }, (_, i) => 100 + i * 0.5); for (let i = 0; i < 8; i++) a.push(a.at(-1) - 0.9); a.push(a.at(-1)); return mkC(a, 0.6); };
+test('Agent : signal long en tendance haussière avec repli ; stop/objectif cohérents', () => {
+  const c = upThenDip(), px = c.at(-1).close; const s = signal(c, { price: px, fundingAnnPct: 10, liq5m: { longUsd: 0, shortUsd: 0 } });
+  assert.equal(s.side, 'long', JSON.stringify(s)); assert.ok(s.stop < px && s.target > px); near((s.target - px) / (px - s.stop), CFG.rr, 1e-9); assert.ok(s.why.length >= 3);
+});
+test('Agent : filtres financement et cascade bloquent, historique court refusé', () => {
+  const c = upThenDip(), px = c.at(-1).close, base = { price: px, fundingAnnPct: 10, liq5m: { longUsd: 0, shortUsd: 0 } };
+  assert.match(signal(c, { ...base, fundingAnnPct: 120 }).none, /financement/); assert.match(signal(c, { ...base, liq5m: { longUsd: 3e6, shortUsd: 0 } }).none, /cascade/);
+  assert.match(signal(c.slice(0, 30), base).none, /insuffisant/); assert.ok(signal(mkC(Array(80).fill(100)), base).none, 'marché plat : aucune configuration');
+});
+test('PaperBook : taille par le risque, frais, stop et objectif, levier plafonné', () => {
+  const b = new PaperBook({ ...CFG, slipBps: 0, feeRate: 0 }); const now = 1_700_000_000_000, marks = { X: 100 };
+  const p = b.open({ coin: 'X', side: 'long', entry: 100, stop: 98, target: 104, now }, marks); near(p.qty, (100000 * 0.005) / 2, 1e-9); near(p.riskUsd, 500, 1e-9);
+  assert.equal(b.onTick({ X: 101 }, now + 1000).length, 0); const r = b.onTick({ X: 104.5 }, now + 2000); assert.equal(r[0].reason, 'objectif'); near(r[0].pnl, 1000, 1e-6); near(r[0].r, 2, 1e-9); near(b.equity({}), 101000, 1e-6);
+  const q = b.open({ coin: 'Y', side: 'short', entry: 50, stop: 51, target: 48, now: now + 5000 }, {}); assert.ok(q.notional <= b.equity({}) * 3 + 1e-6, 'levier plafonné'); const s = b.onTick({ Y: 51.2 }, now + 6000); assert.equal(s[0].reason, 'stop'); assert.ok(s[0].pnl < 0);
+});
+test('PaperBook : frais et glissement dégradent le résultat ; blocages (max positions, doublon, délai, perte journalière, coupe-circuit)', () => {
+  const b = new PaperBook(); const now = 1_700_000_000_000; const p = b.open({ coin: 'A', side: 'long', entry: 100, stop: 99, target: 102, now }, {}); assert.ok(p.entry > 100 && p.feeIn > 0);
+  const rec = b.close(p, 100, 'test', now + 1, {}); assert.ok(rec.pnl < 0, 'aller-retour au même prix = perte (frais + glissement)');
+  assert.equal(b.canOpen('A', now + 1000, {}).ok, false, 'délai après sortie'); assert.equal(b.canOpen('B', now + 1000, {}).ok, true);
+  for (const c of ['B', 'C', 'D']) b.open({ coin: c, side: 'long', entry: 10, stop: 9.5, target: 11, now }, {}); assert.match(b.canOpen('E', now, {}).why, /3 positions/); assert.match(b.canOpen('B', now, {}).why, /3 positions|déjà/);
+  const f = b.flatten({ B: 9, C: 9, D: 9 }, now + 5000); assert.equal(f.length, 3); assert.equal(b.s.halted, 'daily', 'pertes cumulées > 2 % : pause journalière'); assert.match(b.canOpen('Z', now + 6000, {}).why, /journalière/);
+  const nextDay = now + 26 * 3600e3; assert.equal(b.canOpen('Z', nextDay, {}).ok, true, 'reprise le jour suivant'); b.kill(); assert.match(b.canOpen('Z', nextDay, {}).why, /coupe-circuit/);
+});
