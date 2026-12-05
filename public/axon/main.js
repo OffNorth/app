@@ -46,7 +46,7 @@ const CHECKS = [
   ['On-chain (DefiLlama, mempool.space, Ethereum RPC)', async () => { await loadChain(); const bad = Object.keys(S.chain.err); if (bad.length === 3) throw new Error('aucune source on-chain'); if (bad.length) throw new Error(`indisponible : ${bad.join(', ')}`); return `stablecoins ${usdK(S.chain.stables.total)} · BTC bloc ${S.chain.btc.height} · ETH bloc ${S.chain.eth.height}`; }],
   ['Coinbase Exchange (spot, comparaison)', async () => { const t = await get('https://api.exchange.coinbase.com/products/BTC-USD/ticker', 6000); if (!(+t.price > 0)) throw new Error('prix invalide'); return `BTC ${fmtPx(+t.price)}`; }],
 ];
-const DISABLED = [['Baleines / adresses étiquetées', 'aucune source gratuite fiable (Blockchair bloque, Whale Alert exige une clé)'], ['Options / volatilité implicite', 'non implémenté'], ['Agents AXON', 'non implémenté — seul le trader LLM paper du bot est lisible'], ['Exécution réelle', 'désactivée par politique : paper uniquement']];
+const DISABLED = [['Baleines / adresses étiquetées', 'aucune source gratuite fiable (Blockchair bloque, Whale Alert exige une clé)'], ['Options / volatilité implicite', 'non implémenté'], ['Agents IA autonomes', 'non implémenté — seul l\'agent papier « Spider » (règles fixes) existe'], ['Exécution réelle', 'désactivée par politique : paper uniquement']];
 
 async function boot() {
   const box = $('#boot-lines'); const row = (name) => { const d = document.createElement('div'); d.className = 'bl'; d.innerHTML = `<span>${esc(name)}</span><span class="d"></span><span class="s WAIT">WAIT</span>`; box.appendChild(d); return d; };
