@@ -186,3 +186,23 @@ test('On-chain : Bitcoin et Ethereum — analyse, données invalides refusées, 
   const e = parseEth({ number: '0x10', timestamp: '0x64', baseFeePerGas: '0x3b9aca00', gasUsed: '0x32', gasLimit: '0x64', transactions: [1, 2, 3] }); assert.equal(e.height, 16); near(e.baseGwei, 1, 1e-9); assert.equal(e.tx, 3); near(e.gasUsedPct, 50, 1e-9); assert.equal(parseEth({}), null);
   const sig = chainSignals({ stables: { chg1d: -0.8, chg7d: 0.1 }, btc: b }, 5); assert.deepEqual(sig.map((x) => x.id), ['stable-out', 'btc-fee']); assert.equal(chainSignals({ stables: { chg1d: 0.1, chg7d: 0.2 }, btc: { fees: { fast: 5 } } }).length, 0);
 });
+
+import { sigBreakout, sigMeanRev, sigFunding, sigLiqRev, evaluateAll, STRATS } from '../public/axon/lib/agent.js';
+const flat = (n = 80, v = 100) => Array(n).fill(v);
+const ctxOk = (px, extra = {}) => ({ price: px, fundingAnnPct: 10, liq5m: { longUsd: 0, shortUsd: 0 }, ...extra });
+test('Stratégies : cassure (volume requis, filtres), retour à la moyenne, contrarien financement, rebond cascade', () => {
+  // cassure : plat puis grosse bougie haussière à fort volume
+  const base = mkC([...flat(70, 100).map((v, i) => v + Math.sin(i) * 0.3), 100.1, 102.5, 102.6], 0.3); base[base.length - 2].volume = 5; base[base.length - 2].close = 102.5; base[base.length - 2].high = 102.7;
+  const bo = sigBreakout(base, ctxOk(102.6)); assert.equal(bo.side, 'long', JSON.stringify(bo)); assert.ok(bo.stop < 102.6 && bo.target > 102.6);
+  base[base.length - 2].volume = 1; assert.match(sigBreakout(base, ctxOk(102.6)).none, /sans volume/); base[base.length - 2].volume = 5; assert.match(sigBreakout(base, ctxOk(110)).none, /trop avancée/); assert.match(sigBreakout(base, ctxOk(102.6, { fundingAnnPct: 150 })).none, /financement/);
+  // retour à la moyenne : plat puis chute brutale sous la bande, RSI bas
+  const down = mkC([...flat(70, 100).map((v, i) => v + Math.sin(i) * 0.3), 99, 97, 95, 93, 90, 90], 0.4); const mr = sigMeanRev(down, ctxOk(90.2)); assert.equal(mr.side, 'long', JSON.stringify(mr)); assert.ok(mr.target > 90.2 && mr.stop < 90.2);
+  assert.match(sigMeanRev(mkC(flat(80)), ctxOk(100)).none, /pas d'excès|indisponibles/);
+  // financement
+  const up = mkC([...flat(70, 100).map((v, i) => v + Math.sin(i) * 0.3), 99.5, 99, 98.8], 0.5); const fs = sigFunding(up, ctxOk(98.7, { fundingAnnPct: 130 })); assert.equal(fs.side, 'short', JSON.stringify(fs)); assert.match(sigFunding(up, ctxOk(98.7)).none, /pas d'extrême/);
+  // cascade
+  const lr = sigLiqRev(down, ctxOk(90.2, { liq5m: { longUsd: 3e6, shortUsd: 0 } })); assert.equal(lr.side, 'long', JSON.stringify(lr)); assert.match(sigLiqRev(down, ctxOk(90.2)).none, /aucune cascade/);
+  // toutes : historique court refusé, aucune exception, ids uniques
+  const all = evaluateAll(mkC(flat(20)), ctxOk(100)); assert.equal(all.length, STRATS.length); assert.ok(all.every((x) => x.none && /insuffisant/.test(x.none))); assert.equal(new Set(STRATS.map((s) => s.id)).size, STRATS.length);
+  assert.ok(evaluateAll(null, ctxOk(100)).every((x) => x.none), 'données nulles : aucune exception');
+});

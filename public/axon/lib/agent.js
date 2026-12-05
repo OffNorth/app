@@ -1,13 +1,14 @@
 // AXON — agent « araignée » (PAPIER UNIQUEMENT) : règles déterministes, argent fictif, aucune exécution réelle.
 // Chaque décision (entrée, refus, sortie) porte sa raison ; rien n'est caché ni simulé. Ce n'est pas une promesse de rentabilité.
-import { ema, rsi, atr } from './indicators.js';
+import { ema, rsi, atr, bollinger } from './indicators.js';
 
 export const CFG = { equity0: 100000, riskPct: 0.005, maxOpen: 3, maxLev: 3, feeRate: 0.00045, slipBps: 1, stopAtr: 1.5, rr: 2, dailyLossPct: 0.02, cooldownSec: 3600, minVolUsd: 50e6, fundingBlockAnn: 80, cascadeUsd: 2e6, maxHoldSec: 86400, minStopPct: 0.002, maxStopPct: 0.06 };
 const last = (a) => a[a.length - 1];
 
 /** Évalue une crypto sur bougies 15 min (la dernière, en formation, est écartée). ctx = { price, fundingAnnPct, liq5m: { longUsd, shortUsd } }.
  *  Retourne { side, entry, stop, target, why[] } ou { none: raison }. */
-export function signal(candles, ctx, cfg = CFG) {
+export function signal(candles, ctx, cfg = CFG) { return sigTrend(candles, ctx, cfg); }
+export function sigTrend(candles, ctx, cfg = CFG) {
   const c = (candles || []).slice(0, -1); if (c.length < 60) return { none: `historique insuffisant (${c.length} bougies)` };
   const closes = c.map((x) => x.close), e20 = last(ema(closes, 20)), e50 = last(ema(closes, 50)), r = last(rsi(closes, 14)), a = last(atr(c, 14)), px = ctx.price, cl = last(closes);
   if ([e20, e50, r, a].some((v) => v == null || !Number.isFinite(v))) return { none: 'indicateurs indisponibles' };
@@ -24,6 +25,61 @@ export function signal(candles, ctx, cfg = CFG) {
   const dir = side === 'long' ? 1 : -1; return { side, entry: px, stop: px - dir * dist, target: px + dir * cfg.rr * dist, atr: a, why: [...why, `stop ${cfg.stopAtr}×ATR, objectif ${cfg.rr}R`] };
 }
 
+
+// ---------- plusieurs stratégies indépendantes (chacune a son propre compte papier : on compare, on ne mélange pas)
+const closedOf = (candles) => (candles || []).slice(0, -1);
+function mk(side, px, a, rr, why, cfg, target = null) {
+  const dist = cfg.stopAtr * a, sp = dist / px; if (!(sp >= cfg.minStopPct && sp <= cfg.maxStopPct)) return { none: `stop hors bornes (${(sp * 100).toFixed(2)} % du prix)` };
+  const dir = side === 'long' ? 1 : -1, tgt = target ?? px + dir * rr * dist; if ((tgt - px) * dir < dist * 0.8) return { none: 'objectif trop proche du stop (rendement/risque < 0,8)' };
+  return { side, entry: px, stop: px - dir * dist, target: tgt, atr: a, why: [...why, `stop ${cfg.stopAtr}×ATR, objectif ${(((tgt - px) * dir) / dist).toFixed(1)}R`] };
+}
+const fundingBlocks = (side, f, cfg) => (side === 'long' && f > cfg.fundingBlockAnn ? `financement ${f.toFixed(0)} %/an (longs surpeuplés)` : side === 'short' && f < -cfg.fundingBlockAnn ? `financement ${f.toFixed(0)} %/an (shorts surpeuplés)` : null);
+
+/** Cassure : clôture au-dessus du plus haut des 20 bougies précédentes (ou sous le plus bas), volume ≥ 1,5× la moyenne, dans le sens de l'EMA50. */
+export function sigBreakout(candles, ctx, cfg = CFG) {
+  const c = closedOf(candles); if (c.length < 60) return { none: `historique insuffisant (${c.length} bougies)` };
+  const L = last(c), prev = c.slice(-21, -1), hi = Math.max(...prev.map((x) => x.high)), lo = Math.min(...prev.map((x) => x.low)), vAvg = prev.reduce((t, x) => t + x.volume, 0) / prev.length;
+  const closes = c.map((x) => x.close), e50 = last(ema(closes, 50)), a = last(atr(c, 14)); if (e50 == null || a == null) return { none: 'indicateurs indisponibles' };
+  const side = L.close > hi && L.close > e50 ? 'long' : L.close < lo && L.close < e50 ? 'short' : null; if (!side) return { none: 'pas de cassure des 20 dernières bougies' };
+  if (!(L.volume >= 1.5 * vAvg)) return { none: `cassure sans volume (${(L.volume / vAvg).toFixed(1)}× la moyenne, 1,5× requis)` };
+  const fb = fundingBlocks(side, ctx.fundingAnnPct, cfg); if (fb) return { none: `${side} bloqué : ${fb}` };
+  if (Math.abs(ctx.price - L.close) > 0.5 * a) return { none: 'cassure déjà trop avancée (prix à plus de 0,5 ATR de la clôture)' };
+  return mk(side, ctx.price, a, cfg.rr, [`cassure ${side === 'long' ? 'haussière' : 'baissière'} des 20 bougies`, `volume ${(L.volume / vAvg).toFixed(1)}× la moyenne`], cfg);
+}
+/** Retour à la moyenne : clôture hors de la bande de Bollinger(20, 2) avec RSI extrême ; objectif = bande médiane ; évitée contre une tendance forte. */
+export function sigMeanRev(candles, ctx, cfg = CFG) {
+  const c = closedOf(candles); if (c.length < 60) return { none: `historique insuffisant (${c.length} bougies)` };
+  const closes = c.map((x) => x.close), bb = bollinger(closes, 20, 2), r = last(rsi(closes, 14)), a = last(atr(c, 14)), e20 = last(ema(closes, 20)), e50 = last(ema(closes, 50)), cl = last(closes), up = last(bb.upper), lo = last(bb.lower), mid = last(bb.mid);
+  if ([r, a, e20, e50, up, lo, mid].some((v) => v == null)) return { none: 'indicateurs indisponibles' };
+  const side = cl < lo && r < 30 ? 'long' : cl > up && r > 70 ? 'short' : null; if (!side) return { none: `pas d'excès (RSI ${r.toFixed(0)}, dans les bandes)` };
+  if (Math.abs(e20 - e50) / ctx.price > 0.015) return { none: 'tendance trop forte pour une stratégie contre-tendance' };
+  const fb = fundingBlocks(side, ctx.fundingAnnPct, cfg); if (fb) return { none: `${side} bloqué : ${fb}` };
+  const dir = side === 'long' ? 1 : -1; if ((mid - ctx.price) * dir <= 0) return { none: 'prix déjà revenu à la moyenne' };
+  return mk(side, ctx.price, a, cfg.rr, [`clôture hors bande de Bollinger, RSI ${r.toFixed(0)}`, 'objectif : bande médiane'], cfg, mid);
+}
+/** Contrarien au financement : financement très élevé + prix sous l'EMA20 → short ; très négatif + prix au-dessus → long. */
+export function sigFunding(candles, ctx, cfg = CFG) {
+  const c = closedOf(candles); if (c.length < 60) return { none: `historique insuffisant (${c.length} bougies)` };
+  const closes = c.map((x) => x.close), e20 = last(ema(closes, 20)), a = last(atr(c, 14)), f = ctx.fundingAnnPct; if (e20 == null || a == null) return { none: 'indicateurs indisponibles' };
+  const side = f >= 100 && ctx.price < e20 ? 'short' : f <= -50 && ctx.price > e20 ? 'long' : null;
+  if (!side) return { none: `financement ${f.toFixed(0)} %/an : pas d'extrême exploitable (≥ 100 ou ≤ −50, prix du bon côté de l'EMA20)` };
+  return mk(side, ctx.price, a, cfg.rr, [`financement ${f.toFixed(0)} %/an (foule ${side === 'short' ? 'acheteuse' : 'vendeuse'})`, `prix ${side === 'short' ? 'sous' : 'au-dessus de'} l'EMA20`], cfg);
+}
+/** Rebond après cascade : ≥ 2 M$ de liquidations d'un côté en 5 min (OKX) + RSI extrême → pari sur le rebond, objectif court (1,5R). */
+export function sigLiqRev(candles, ctx, cfg = CFG) {
+  const c = closedOf(candles); if (c.length < 60) return { none: `historique insuffisant (${c.length} bougies)` };
+  const closes = c.map((x) => x.close), r = last(rsi(closes, 14)), a = last(atr(c, 14)); if (r == null || a == null) return { none: 'indicateurs indisponibles' };
+  const l = ctx.liq5m || {}; const side = l.longUsd >= cfg.cascadeUsd && r < 35 ? 'long' : l.shortUsd >= cfg.cascadeUsd && r > 65 ? 'short' : null;
+  if (!side) return { none: 'aucune cascade de liquidations avec RSI extrême' };
+  return mk(side, ctx.price, a, 1.5, [`cascade ${side === 'long' ? 'de longs' : 'de shorts'} liquidés ≥ ${cfg.cascadeUsd / 1e6} M$ en 5 min`, `RSI ${r.toFixed(0)}`], cfg);
+}
+export const STRATS = [
+  { id: 'trend', name: 'Tendance + repli', fn: sigTrend }, { id: 'breakout', name: 'Cassure + volume', fn: sigBreakout },
+  { id: 'meanrev', name: 'Retour à la moyenne', fn: sigMeanRev }, { id: 'funding', name: 'Contrarien financement', fn: sigFunding }, { id: 'liqrev', name: 'Rebond après cascade', fn: sigLiqRev },
+];
+/** Évalue toutes les stratégies sur les mêmes données : [{ id, name, ...signal | none }]. Une exception dans l'une n'empêche pas les autres. */
+export function evaluateAll(candles, ctx, cfg = CFG) { return STRATS.map((s) => { try { return { id: s.id, name: s.name, ...s.fn(candles, ctx, cfg) }; } catch (e) { return { id: s.id, name: s.name, none: `erreur : ${e.message}` }; } }); }
+
 const dayKey = (now) => new Date(now).toISOString().slice(0, 10);
 export class PaperBook {
   constructor(cfg = CFG, state = null) { this.cfg = cfg; this.s = state || { realized: 0, pos: [], closed: [], cool: {}, halted: null, day: null, dayStart: cfg.equity0, dayPnl: 0, seq: 0 }; }
@@ -39,11 +95,11 @@ export class PaperBook {
     return { ok: true };
   }
   /** Ouvre une position : taille = risque (equity × riskPct) / distance au stop, plafonnée par l'effet de levier. Entrée dégradée du glissement supposé. */
-  open({ coin, side, entry, stop, target, now, why = [] }, marks = {}) {
+  open({ coin, side, entry, stop, target, now, why = [], strat = null }, marks = {}) {
     const dir = side === 'long' ? 1 : -1, fill = entry * (1 + dir * this.cfg.slipBps / 1e4), eq = this.equity(marks), dist = Math.abs(fill - stop); if (!(dist > 0)) return null;
     let qty = (eq * this.cfg.riskPct) / dist; qty = Math.min(qty, (eq * this.cfg.maxLev) / fill); if (!(qty > 0)) return null;
     const fee = fill * qty * this.cfg.feeRate; this.s.realized -= fee;
-    const p = { id: ++this.s.seq, coin, side, entry: fill, stop, target, qty, notional: fill * qty, riskUsd: dist * qty, feeIn: fee, t: now, why };
+    const p = { id: ++this.s.seq, coin, side, entry: fill, stop, target, qty, notional: fill * qty, riskUsd: dist * qty, feeIn: fee, t: now, why, strat };
     this.s.pos.push(p); return p;
   }
   close(p, px, reason, now, marks = {}) {

@@ -6,3 +6,6 @@
 4. **Observations vs interpretation.** Scanner lines are measured values with thresholds and source; no predictions.
 5. **Alerts** run client-side only while the page is open; no external notification.
 6. Any future execution module requires: explicit user opt-in, per-order confirmation, position/loss limits, kill switch, audit log, and a new policy review.
+
+## Multi-strategy paper agent (Clawd)
+Clawd runs five deterministic rule-based strategies in parallel (trend + pullback, breakout + volume, Bollinger mean reversion, contrarian funding, post-liquidation-cascade rebound). Each has its own fictitious $100K book, daily-loss pause, cooldown and kill switch. Fewer than 30 trades per strategy is not statistically meaningful; a paper ranking never proves profitability. No real execution.

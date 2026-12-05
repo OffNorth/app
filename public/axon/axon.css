@@ -108,3 +108,4 @@ table { border-collapse: collapse; width: 100%; font-size: 11px; } th, td { padd
 #spider.walk .arm.l { transform-box: fill-box; transform-origin: right center; animation: swing .25s infinite alternate; } #spider.walk .arm.r { transform-box: fill-box; transform-origin: left center; animation: swing .25s infinite alternate-reverse; } @keyframes swing { to { transform: rotate(-25deg); } }
 #spider.awake:not(.walk) .arm.r { transform-box: fill-box; transform-origin: left center; animation: wave 1.6s infinite; } @keyframes wave { 0%, 60%, 100% { transform: rotate(0); } 70% { transform: rotate(-35deg); } 80% { transform: rotate(10deg); } 90% { transform: rotate(-35deg); } }
 .wl-row.spider { background: rgba(217, 119, 87, .13); box-shadow: inset 0 0 0 1px #D97757; }
+.board tr[data-strat] { cursor: pointer; } .board tr.sel td { background: #14100a; } .board tr[data-strat]:hover td { background: var(--panel2); } .board .tot td { border-top: 1px solid var(--line2); }
