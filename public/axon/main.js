@@ -124,7 +124,7 @@ function renderLegend(c) {
   const ind = chart.indLegend(c?.time).map((i) => `<span style="color:${i.color}">${esc(i.label)} ${fmtPx(i.v)}</span>`).join('');
   el.innerHTML = `<div class="l1"><b>${esc(S.sym)}-PERP · ${esc(S.tf)}</b><span class="${k}">O ${fmtPx(last.open)} H ${fmtPx(last.high)} L ${fmtPx(last.low)} C ${fmtPx(last.close)}</span>${last.chg != null ? `<span class="${cls(last.chg)}">${fmtPct(last.chg)}</span>` : ''}<span class="mut">V ${last.volume >= 1000 ? (last.volume / 1000).toFixed(1) + 'K' : last.volume.toFixed(2)}</span></div>${ind ? `<div class="l2">${ind}</div>` : ''}`;
 }
-function setSym(s0) { const s = canon(s0); if (!s) { toast(`Symbole inconnu : ${s0}`); return false; } S.sym = s; S.book = null; savePrefs(); S.cmp = S.cmp === s ? null : S.cmp; loadChart(); subscribeBook(); rebindFlow(); renderWatch(); renderBar(); if (S.view !== 'chart') setView('chart'); loadXv(); return true; }
+function setSym(s0) { const s = canon(s0); if (!s) { toast(`Symbole inconnu : ${s0}`); return false; } S.sym = s; S.book = null; savePrefs(); S.cmp = S.cmp === s ? null : S.cmp; loadChart(); subscribeBook(); rebindFlow(); renderWatch(); renderBar(); if (S.view !== 'chart') setView('chart'); if (matchMedia('(max-width: 900px)').matches) setMobile('chart'); loadXv(); return true; }
 function setTf(tf) { if (!TFS.includes(tf)) { toast(`Unité inconnue : ${tf}`); return; } S.tf = tf; savePrefs(); loadChart(); if (S.view === 'norm') renderNorm(); }
 function setType(t) { if (!['candles', 'ohlc', 'line', 'area', 'ha'].includes(t)) { toast(`Type inconnu : ${t}`); return; } S.type = t; savePrefs(); chart.setType(t); renderBar(); }
 function toggleInd(k) { S.ind = { ...S.ind, [k]: !S.ind[k] }; savePrefs(); chart.setIndicators(S.ind); renderLegend(null); renderBar(); }
@@ -142,7 +142,7 @@ function indMenu(btn) {
   const r = btn.getBoundingClientRect(); m.style.left = `${r.left}px`; m.style.top = `${r.bottom + 2}px`; document.body.appendChild(m);
   m.addEventListener('change', (e) => { toggleInd(e.target.dataset.k); }); setTimeout(() => document.addEventListener('pointerdown', function h(e) { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener('pointerdown', h); } }), 0);
 }
-function renderTools() { const short = { cursor: '☝', select: '✎', hline: '─', vline: '│', trend: '╱', channel: '▱', arrow: '→', rect: '▭', fib: 'Fib', fan: 'Fan', measure: '↔', position: 'L/S', text: 'T', free: '✐', alert: '🔔' }; $('#tools').innerHTML = Object.entries(TOOLS).map(([k, n]) => `<button type="button" data-t="${k}" title="${n}" class="${k === 'cursor' ? 'on' : ''}">${short[k]}</button>`).join('') + '<hr><button type="button" data-a="undo" title="Undo (Ctrl+Z)">↶</button><button type="button" data-a="redo" title="Redo (Ctrl+Y)">↷</button><button type="button" data-a="clear" title="Delete all drawings on this symbol">✕</button>'; }
+function renderTools() { const short = { cursor: '☝', select: '✎', hline: '─', vline: '│', trend: '╱', channel: '▱', arrow: '→', rect: '▭', fib: 'Fib', fan: 'Fan', measure: '↔', position: 'L/S', text: 'T', free: '✐', alert: '🔔' }; $('#tools').innerHTML = Object.entries(TOOLS).map(([k, n]) => `<button type="button" data-t="${k}" title="${n}" aria-label="${n}" class="${k === 'cursor' ? 'on' : ''}">${short[k]}</button>`).join('') + '<hr><button type="button" data-a="undo" title="Undo (Ctrl+Z)">↶</button><button type="button" data-a="redo" title="Redo (Ctrl+Y)">↷</button><button type="button" data-a="clear" title="Delete all drawings on this symbol">✕</button>'; }
 
 // ====================================================== alertes de prix
 function addAlert(sym, price) { const last = markOf(sym); if (!(price > 0) || !(last > 0)) return; S.alerts.push({ id: Date.now(), sym, price, dir: price > last ? 'above' : 'below', done: false, at: Date.now() }); store.set('axon.alerts', S.alerts); chart.setAlerts(S.alerts.filter((a) => a.sym === S.sym)); toast(`Alerte ${sym} ${price > last ? '≥' : '≤'} ${fmtPx(price)}`); renderBottom(); }
@@ -358,6 +358,8 @@ function showHelp() { $('#help').hidden = false; $('#help').innerHTML = `<div cl
 function wsState() { return { sym: S.sym, tf: S.tf, type: S.type, ind: S.ind, log: S.log, view: S.view, rtab: S.rtab, btab: S.btab, lw: S.lw, rw: S.rw, bh: S.bh, hide: S.hide }; }
 function saveWs(name) { name = (name || '').trim().toLowerCase().slice(0, 24); if (!name) { toast('SAVE <nom>'); return; } const all = store.get('axon.ws', {}); all[name] = wsState(); store.set('axon.ws', all); toast(`Espace « ${name} » enregistré`); }
 function loadWs(name) { name = (name || '').trim().toLowerCase(); const all = store.get('axon.ws', {}), w = all[name]; if (!w) { toast(`Aucun espace « ${name} » (${Object.keys(all).join(', ') || 'aucun'})`); return; } Object.assign(S, { type: w.type, ind: w.ind, log: w.log, rtab: w.rtab, btab: w.btab, lw: w.lw, rw: w.rw, bh: w.bh, hide: w.hide || {} }); chart.setIndicators(S.ind); chart.setType(S.type); chart.setLog(S.log); applyLayout(); renderRight(); renderBottom(); setView(w.view || 'chart'); S.tf = w.tf; setSym(w.sym); savePrefs(); toast(`Espace « ${name} » chargé`); }
+const MN = [['chart', 'CHART'], ['watch', 'WATCH'], ['feed', 'FEED'], ['ops', 'OPS']];
+function setMobile(k) { $('#app').dataset.m = k; $('#mnav').innerHTML = MN.map(([v, n]) => `<button type="button" data-m="${v}" aria-selected="${v === k}">${n}</button>`).join(''); setTimeout(() => { window.dispatchEvent(new Event('resize')); if (S.view === 'heat') renderHeat(); }, 30); }
 function applyLayout() { const a = $('#app'); a.style.setProperty('--lw', `${S.lw}px`); a.style.setProperty('--rw', `${S.rw}px`); a.style.setProperty('--bh', `${S.bh}px`); a.classList.toggle('no-left', !!S.hide.left); a.classList.toggle('no-right', !!S.hide.right); a.classList.toggle('no-bottom', !!S.hide.bottom); }
 function toggleHide(k) { S.hide[k] = !S.hide[k]; applyLayout(); savePrefs(); chart?.chart.timeScale().fitContent?.(); window.dispatchEvent(new Event('resize')); }
 function splitter(id, axis, key, min, max, invert) {
@@ -372,7 +374,7 @@ let started = false;
 async function startApp() {
   if (started) return; started = true; applyLayout(); renderClocks(); renderTools(); renderViews(); initChart(); renderTop(); renderStatus(); renderWatch(); renderBar(); renderRight(); renderBottom();
   if (!S.map.has(S.sym)) S.sym = S.map.has('BTC') ? 'BTC' : S.ctxs[0]?.coin || 'BTC';
-  setView('chart'); await loadChart(); subscribeBook(); rebindFlow(); loadRv().then(renderTop); loadXv();
+  setMobile('chart'); setView('chart'); await loadChart(); subscribeBook(); rebindFlow(); loadRv().then(renderTop); loadXv();
   setInterval(() => { if (liqDirty || S.rtab === 'flow') { if (S.rtab === 'flow' || S.rtab === 'liq') renderRight(); renderTop(); } if (liqDirty) { liqDirty = false; updateMarkers(); } }, 2000);
   setInterval(renderClocks, 1000); setInterval(tickUtc, 1000); setInterval(renderStatus, 2000);
   setInterval(loadCtx, 12000); setInterval(() => { loadBot().then(() => { renderBottom(); renderWatch(); }).catch(() => renderStatus()); }, 60000); setInterval(() => loadNews().then(() => { if (S.rtab === 'stream') renderRight(); }), 600000); setInterval(loadRv, 600000); setInterval(() => { if (S.rtab === 'xven') loadXv(); }, 6000);
@@ -383,6 +385,7 @@ async function startApp() {
 
 document.addEventListener('click', (e) => {
   const t = e.target; let el;
+  if ((el = t.closest('#mnav [data-m]'))) { setMobile(el.dataset.m); return; }
   if ((el = t.closest('[data-pin]'))) { const c = el.dataset.pin; S.pins = S.pins.includes(c) ? S.pins.filter((x) => x !== c) : [...S.pins, c]; savePrefs(); renderWatch(); e.stopPropagation(); return; }
   if ((el = t.closest('#wl-head [data-k]')) && el.dataset.k) { const k = el.dataset.k; S.sort = { k, d: S.sort.k === k ? -S.sort.d : k === 'coin' ? 1 : -1 }; renderWatch(); return; }
   if ((el = t.closest('[data-sym]'))) { setSym(el.dataset.sym); return; }

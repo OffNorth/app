@@ -14,5 +14,6 @@
 | OKX liquidation conversion (contracts × ctVal × bankruptcy px), dedupe, windows + partial-coverage flag, cascades | unit tests | pass |
 | Flow delta/CVD/big trades, no invented bins; OKX socket replay | unit tests | pass |
 | LIQ + FLOW tabs, chart markers on real OKX/Hyperliquid data | browser run, no console errors | pass |
-| Mobile layout, accessibility audit, load test | not done | open |
+| Mobile layout (390 px: single column + bottom nav, no horizontal overflow, symbol pick returns to chart) | browser run, touch emulation | pass |
+| Accessibility audit (screen reader, full keyboard on watchlist), load test | not done | open |
 | On-chain, options, footprint, forecasts, agents | not implemented | open |
