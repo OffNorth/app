@@ -1654,3 +1654,4 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .bx-jrow { padding: 6px 0; border-top: 1px solid var(--tm-line, rgba(128,128,128,.25)); }
 .bx-jidea { color: var(--tm-mut); font-style: italic; margin-top: 2px; }
 .bx-jwhy { margin-top: 2px; }
+.tm-few { font-style: normal; font-size: 10px; margin-left: 4px; padding: 1px 4px; border: 1px solid var(--tm-dim, #888); color: var(--tm-dim, #888); border-radius: 3px; white-space: nowrap; }

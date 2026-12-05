@@ -604,6 +604,8 @@ export function createBot(ctx) {
   }
 
   /* ---------- Statistiques par stratégie (trades des comptes, sans doublon entre comptes) ---------- */
+  // Les stratégies « top 6 » ont été choisies sur leurs résultats du 19/11 au 30/11 : seuls les trades à partir du 1er/12 sont hors échantillon
+  const SELECT_CUT = Date.UTC(2026, 11, 1) / 1000, MIN_N = 30;
   function stratRows() {
     const seen = new Set(), by = new Map();
     const now = Date.now() / 1000;
@@ -612,8 +614,8 @@ export function createBot(ctx) {
       if (seen.has(k) || !(x.risk > 0)) continue;
       seen.add(k);
       const r = x.pnl / x.risk;
-      const s = by.get(x.sid) || { sid: x.sid, name: x.name, markets: new Set(), n: 0, w: 0, r: 0, r7: 0, n7: 0, r30: 0, n30: 0, last: 0 };
-      s.markets.add(x.market); s.n++; if (r > 0) s.w++; s.r += r; s.last = Math.max(s.last, x.exitT);
+      const s = by.get(x.sid) || { sid: x.sid, name: x.name, markets: new Set(), n: 0, w: 0, r: 0, r7: 0, n7: 0, r30: 0, n30: 0, last: 0, rs: [], rPost: 0, nPost: 0 };
+      s.markets.add(x.market); s.n++; if (r > 0) s.w++; s.r += r; s.last = Math.max(s.last, x.exitT); s.rs.push(r); if (x.exitT >= SELECT_CUT) { s.rPost += r; s.nPost++; }
       if (now - x.exitT < 7 * 86400) { s.r7 += r; s.n7++; }
       if (now - x.exitT < 30 * 86400) { s.r30 += r; s.n30++; }
       by.set(x.sid, s);
@@ -634,9 +636,11 @@ export function createBot(ctx) {
     // Backtest : gain moyen attendu ; ⚠ quand le live (assez de trades) reste nettement en dessous
     const btCell = (s) => { const b = st.bt?.[s.sid]; if (!b) return '—'; const live = s.r / s.n; const off = s.n >= 20 && live < b.r - 0.1; const mx = Math.max(0.1, Math.abs(b.r), Math.abs(live)); const w = (v) => Math.max(2, Math.round((Math.abs(v) / mx) * 40));
       return `<span title="${esc(t('bot.btRow', { n: b.n, src: b.src }))}">${off ? '⚠ ' : ''}${R(b.r)}<span class="bx-evr" aria-hidden="true"><i class="e" style="width:${w(b.r)}px"></i><i class="${live >= 0 ? 'u' : 'd'}" style="width:${s.n >= 5 ? w(live) : 0}px"></i></span></span>`; };
-    return `<div class="tm-sum">${t('bot.stratNote')}</div><table class="tm-t"><thead><tr><th>${t('bot.strat')}</th><th>${t('bot.market')}</th><th class="r">Trades</th><th class="r">${t('bot.winRate')}</th><th class="r">${t('bot.avgR')}</th><th class="r" title="${esc(t('bot.btTip'))}">${t('bot.btCol')}</th><th class="r">7 j</th><th class="r">30 j</th><th class="r">Total</th><th class="r">${t('bot.lastTrade')}</th></tr></thead><tbody>
+    // R moyen sans le meilleur trade : un gain isolé ne doit pas faire passer une stratégie pour rentable
+    const exBest = (s) => { if (s.n < 2) return '—'; const m = (s.r - Math.max(...s.rs)) / (s.n - 1); return R(m); };
+    return `<div class="tm-sum">${t('bot.stratNote')}</div><table class="tm-t"><thead><tr><th>${t('bot.strat')}</th><th>${t('bot.market')}</th><th class="r">Trades</th><th class="r">${t('bot.winRate')}</th><th class="r">${t('bot.avgR')}</th><th class="r" title="${esc(t('bot.btTip'))}">${t('bot.btCol')}</th><th class="r" title="${esc(t('bot.exBestTip'))}">${t('bot.exBest')}</th><th class="r" title="${esc(t('bot.postTip'))}">${t('bot.post')}</th><th class="r">7 j</th><th class="r">30 j</th><th class="r">Total</th><th class="r">${t('bot.lastTrade')}</th></tr></thead><tbody>
       ${rows.map((s) => { const bad = s.n30 >= 5 && s.r30 < 0; return `<tr${bad ? ' class="tm-warn"' : ''}><td title="${esc(s.name || '')}">${bad ? '<i class="tm-flag" title="' + esc(t('bot.stratBad')) + '"></i>' : ''}${esc(s.sid)}</td><td>${[...s.markets].map((m) => esc(code(m))).join(' ')}</td>
-        <td class="r">${s.n}</td><td class="r">${Math.round((s.w / s.n) * 100)} %</td><td class="r">${R(s.r / s.n)}</td><td class="r">${btCell(s)}</td><td class="r">${s.n7 ? R(s.r7) : '—'}</td><td class="r">${s.n30 ? R(s.r30) : '—'}</td><td class="r"><b>${R(s.r)}</b></td><td class="r">${esc(ctx.day(s.last * 1000))}</td></tr>`; }).join('')}</tbody></table>`;
+        <td class="r">${s.n}${s.n < MIN_N ? ` <i class="tm-few" title="${esc(t('bot.fewTip', { n: MIN_N }))}">${esc(t('bot.few'))}</i>` : ''}</td><td class="r">${Math.round((s.w / s.n) * 100)} %</td><td class="r">${R(s.r / s.n)}</td><td class="r">${btCell(s)}</td><td class="r">${exBest(s)}</td><td class="r">${s.nPost ? `${R(s.rPost / s.nPost)} <small>(${s.nPost})</small>` : '—'}</td><td class="r">${s.n7 ? R(s.r7) : '—'}</td><td class="r">${s.n30 ? R(s.r30) : '—'}</td><td class="r"><b>${R(s.r)}</b></td><td class="r">${esc(ctx.day(s.last * 1000))}</td></tr>`; }).join('')}</tbody></table>`;
   }
 
   /* ---------- Liste des marchés ---------- */
