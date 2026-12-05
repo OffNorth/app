@@ -223,9 +223,9 @@ test('backtest : frais comptés et statistiques cohérentes', () => {
 });
 test('consensus, filtre BTC, drawdown', () => {
   const L = (id, st) => ({ id, name: id, side: 'long', entry: 100, stop: 100 - st, target: 100 + 2 * st, why: ['x'] }), N = (id) => ({ id, name: id, none: 'rien' });
-  assert.ok(consensus([L('a', 1), N('b')]).none, '1 seul signal : pas assez');
-  const c = consensus([L('a', 1), L('b', 2), N('c')]); assert.equal(c.side, 'long'); assert.equal(c.stop, 98, 'stop le plus large');
-  assert.ok(consensus([L('a', 1), { ...L('b', 1), side: 'short' }]).none, 'avis opposés');
+  assert.ok(consensus([L('trend', 1), N('breakout')]).none, '1 seul signal : pas assez');
+  const c = consensus([L('trend', 1), L('breakout', 2), N('meanrev')]); assert.equal(c.side, 'long'); assert.equal(c.stop, 98, 'stop le plus large');
+  assert.ok(consensus([L('trend', 1), { ...L('breakout', 1), side: 'short' }]).none, 'avis opposés');
   const btc = Array.from({ length: 200 }, (_, i) => ({ time: i * 900, close: i < 150 ? 100 : 94 })), f = makeBtcFilter(btc);
   assert.ok(f(190 * 900, 'long'), 'BTC −6 % : long bloqué'); assert.equal(f(190 * 900, 'short'), null); assert.equal(f(120 * 900, 'long'), null); assert.equal(f(50 * 900, 'long'), null, 'pas assez d\'historique : pas de blocage');
   assert.ok(Math.abs(maxDrawdownPct([110, 99, 120, 108], 100) - 10) < 1e-9);

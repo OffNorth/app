@@ -76,7 +76,7 @@ export function sigLiqRev(candles, ctx, cfg = CFG) {
 // ---------- stratégies de suivi de tendance sur bougies 4 h (retenues après test sur 2,3 ans, 12 cryptos, deux moitiés d'historique) : stop suiveur 4×ATR, sortie sur signal contraire, pas d'objectif
 export const CFG_TREND = { maxHoldSec: 60 * 86400, cooldownSec: 4 * 3600, minStopPct: 0.005, maxStopPct: 0.2 };
 const MOM_N = 180, MOM_THR = 0.1; // 30 jours de bougies 4 h, seuil 10 %
-const mkTrend = (side, px, a, why) => { const dist = 4 * a, sp = dist / px; if (!(sp >= CFG_TREND.minStopPct && sp <= CFG_TREND.maxStopPct)) return { none: `stop hors bornes (${(sp * 100).toFixed(2)} % du prix)` }; const dir = side === 'long' ? 1 : -1; return { side, entry: px, stop: px - dir * dist, target: null, trail: dist, maxHoldSec: CFG_TREND.maxHoldSec, atr: a, why: [...why, 'stop suiveur 4×ATR (4 h), sortie sur signal contraire'] }; };
+const mkTrend = (side, px, a, why, k = 4, trailOn = true) => { const dist = k * a, sp = dist / px; if (!(sp >= CFG_TREND.minStopPct && sp <= CFG_TREND.maxStopPct)) return { none: `stop hors bornes (${(sp * 100).toFixed(2)} % du prix)` }; const dir = side === 'long' ? 1 : -1; return { side, entry: px, stop: px - dir * dist, target: null, trail: trailOn ? dist : null, maxHoldSec: CFG_TREND.maxHoldSec, atr: a, why: [...why, `${trailOn ? 'stop suiveur' : 'stop fixe'} ${k}×ATR, sortie sur signal contraire`] }; };
 /** Momentum 30 j : le rendement sur 30 j franchit +10 % (long) ou −10 % (short) à la dernière bougie fermée. Sortie : le rendement 30 j change de signe. */
 export function sigMomentum(candles, ctx) {
   const c = closedOf(candles); if (c.length < MOM_N + 20) return { none: `historique insuffisant (${c.length} bougies 4 h, ${MOM_N + 20} requises)` };
@@ -95,10 +95,42 @@ export function sigEma200(candles, ctx) {
   return mkTrend(side, ctx.price, a, [`EMA50 ${side === 'long' ? '>' : '<'} EMA200, clôture repassée ${side === 'long' ? 'au-dessus' : 'sous'} l'EMA50`]);
 }
 export const exitEma200 = (candles, side) => { const c = closedOf(candles); if (c.length < 210) return null; const cl = c.map((x) => x.close), e200 = last(ema(cl, 200)), k = last(cl); return side === 'long' ? k < e200 && 'clôture sous l\'EMA200' : k > e200 && 'clôture au-dessus de l\'EMA200'; };
+// ---------- recherche « dans tous les sens » (12 cryptos, ~833 jours, 141 combinaisons testées, 3 tiers chronologiques tous > 1,1 et borne basse de l'IC95 de l'R moyen > 0)
+/** Donchian 40 j / 20 j sur bougies 4 h : clôture au-dessus du plus haut des 240 bougies précédentes (short : sous le plus bas). Sortie : clôture sous le plus bas des 120 dernières (short : miroir). Stop suiveur 3×ATR. */
+export function sigDonchian(candles, ctx) {
+  const c = closedOf(candles); if (c.length < 260) return { none: `historique insuffisant (${c.length} bougies 4 h, 260 requises)` };
+  const n = c.length - 1, prev = c.slice(n - 240, n), hi = Math.max(...prev.map((x) => x.high)), lo = Math.min(...prev.map((x) => x.low)), a = last(atr(c, 14)); if (a == null) return { none: 'indicateurs indisponibles' };
+  const side = c[n].close > hi ? 'long' : c[n].close < lo ? 'short' : null; if (!side) return { none: `dans le canal 40 j (${lo.toFixed(4)} – ${hi.toFixed(4)})` };
+  return mkTrend(side, ctx.price, a, [`clôture ${side === 'long' ? 'au-dessus du plus haut' : 'sous le plus bas'} des 40 derniers jours`], 3, true);
+}
+export const exitDonchian = (candles, side) => { const c = closedOf(candles); if (c.length < 130) return null; const n = c.length - 1, w = c.slice(n - 120, n), k = c[n].close; return side === 'long' ? k < Math.min(...w.map((x) => x.low)) && 'clôture sous le plus bas des 20 derniers jours' : k > Math.max(...w.map((x) => x.high)) && 'clôture au-dessus du plus haut des 20 derniers jours'; };
+/** Supertrend (ATR 10, multiplicateur 3), direction par bougie. */
+export function supertrendDir(c, n = 10, mult = 3) {
+  const a = atr(c, n), dir = new Array(c.length).fill(0); let fu = 0, fl = 0, d = 1;
+  for (let i = n; i < c.length; i++) { const hl2 = (c[i].high + c[i].low) / 2, bu = hl2 + mult * a[i], bl = hl2 - mult * a[i]; if (i === n) { fu = bu; fl = bl; } else { fu = bu < fu || c[i - 1].close > fu ? bu : fu; fl = bl > fl || c[i - 1].close < fl ? bl : fl; } if (d === 1 && c[i].close < fl) d = -1; else if (d === -1 && c[i].close > fu) d = 1; dir[i] = d; }
+  return dir;
+}
+/** Supertrend(10,3) sur bougies journalières : entrée au retournement, sortie au retournement inverse, stop fixe 3×ATR. */
+export function sigSupertrend(candles, ctx) {
+  const c = closedOf(candles); if (c.length < 70) return { none: `historique insuffisant (${c.length} bougies 1 j, 70 requises)` };
+  const d = supertrendDir(c), n = c.length - 1, a = last(atr(c, 14)); if (a == null) return { none: 'indicateurs indisponibles' };
+  const side = d[n] === 1 && d[n - 1] === -1 ? 'long' : d[n] === -1 && d[n - 1] === 1 ? 'short' : null; if (!side) return { none: `pas de retournement du Supertrend (actuellement ${d[n] === 1 ? 'haussier' : 'baissier'})` };
+  return mkTrend(side, ctx.price, a, [`Supertrend 1 j retourné à la ${side === 'long' ? 'hausse' : 'baisse'}`], 3, false);
+}
+export const exitSupertrend = (candles, side) => { const c = closedOf(candles); if (c.length < 70) return null; const d = supertrendDir(c)[c.length - 1]; return side === 'long' ? d === -1 && 'Supertrend retourné à la baisse' : d === 1 && 'Supertrend retourné à la hausse'; };
+/** Croisement EMA 20 / EMA 50 sur bougies journalières ; sortie au croisement inverse ; stop suiveur 3×ATR. */
+export function sigEma2050(candles, ctx) {
+  const c = closedOf(candles); if (c.length < 70) return { none: `historique insuffisant (${c.length} bougies 1 j, 70 requises)` };
+  const cl = c.map((x) => x.close), e20 = ema(cl, 20), e50 = ema(cl, 50), n = cl.length - 1, a = last(atr(c, 14)); if ([e20[n], e50[n], e20[n - 1], e50[n - 1], a].some((v) => v == null)) return { none: 'indicateurs indisponibles' };
+  const side = e20[n] > e50[n] && e20[n - 1] <= e50[n - 1] ? 'long' : e20[n] < e50[n] && e20[n - 1] >= e50[n - 1] ? 'short' : null; if (!side) return { none: `pas de croisement EMA20/EMA50 (EMA20 ${e20[n] > e50[n] ? '>' : '<'} EMA50)` };
+  return mkTrend(side, ctx.price, a, [`EMA20 croise ${side === 'long' ? 'au-dessus' : 'sous'} l'EMA50 (1 j)`], 3, true);
+}
+export const exitEma2050 = (candles, side) => { const c = closedOf(candles); if (c.length < 70) return null; const cl = c.map((x) => x.close), e20 = last(ema(cl, 20)), e50 = last(ema(cl, 50)); return side === 'long' ? e20 < e50 && 'EMA20 repassée sous l\'EMA50' : e20 > e50 && 'EMA20 repassée au-dessus de l\'EMA50'; };
 export const STRATS = [
   { id: 'trend', name: 'Tendance + repli', fn: sigTrend }, { id: 'breakout', name: 'Cassure + volume', fn: sigBreakout },
   { id: 'meanrev', name: 'Retour à la moyenne', fn: sigMeanRev }, { id: 'funding', name: 'Contrarien financement', fn: sigFunding }, { id: 'liqrev', name: 'Rebond après cascade', fn: sigLiqRev },
   { id: 'mom30', name: 'Momentum 30 j (4 h)', fn: sigMomentum, tf: '4h', exit: exitMomentum, cfg: CFG_TREND }, { id: 'ema200', name: 'Tendance EMA 50/200 (4 h)', fn: sigEma200, tf: '4h', exit: exitEma200, cfg: CFG_TREND },
+  { id: 'donchian', name: 'Donchian 40 j (4 h)', fn: sigDonchian, tf: '4h', exit: exitDonchian, cfg: CFG_TREND }, { id: 'supertrend', name: 'Supertrend (1 j)', fn: sigSupertrend, tf: '1d', exit: exitSupertrend, cfg: CFG_TREND, win: 150 }, { id: 'ema2050d', name: 'EMA 20/50 (1 j)', fn: sigEma2050, tf: '1d', exit: exitEma2050, cfg: CFG_TREND, win: 150 },
 ];
 /** Évalue toutes les stratégies sur les mêmes données : [{ id, name, ...signal | none }]. Une exception dans l'une n'empêche pas les autres. */
 export function evaluateAll(candles, ctx, cfg = CFG) { return STRATS.map((s) => { try { return { id: s.id, name: s.name, ...s.fn(s.tf ? ctx.byTf?.[s.tf] : candles, ctx, cfg) }; } catch (e) { return { id: s.id, name: s.name, none: `erreur : ${e.message}` }; } }); }
@@ -156,7 +188,7 @@ export function maxDrawdownPct(eqs, eq0) { let peak = eq0, dd = 0; for (const e 
 export const STRATS_ALL = [...STRATS, { id: 'consensus', name: 'Consensus (≥ 2 d\'accord)' }];
 export const exitCheck = (id, candles, side) => STRATS.find((s) => s.id === id)?.exit?.(candles, side) || null;
 export function consensus(results, min = 2) {
-  const sig = results.filter((r) => r.side && !['consensus', 'mom30', 'ema200'].includes(r.id)), L = sig.filter((r) => r.side === 'long'), S = sig.filter((r) => r.side === 'short');
+  const sig = results.filter((r) => r.side && ['trend', 'breakout', 'meanrev', 'funding', 'liqrev'].includes(r.id)), L = sig.filter((r) => r.side === 'long'), S = sig.filter((r) => r.side === 'short');
   if (L.length && S.length) return { none: `avis opposés (${L.map((r) => r.name).join(', ')} vs ${S.map((r) => r.name).join(', ')})` };
   const g = L.length ? L : S; if (g.length < min) return { none: `${g.length} stratégie(s) en signal sur ${min} requises` };
   const ref = g.reduce((m, r) => (Math.abs(r.entry - r.stop) > Math.abs(m.entry - m.stop) ? r : m)); // stop le plus large = le plus prudent
@@ -174,12 +206,12 @@ export function makeBtcFilter(btc, tfSec = 900, thrPct = 3) {
 }
 
 // ---------- backtest : rejoue une stratégie sur des bougies passées, sans regarder l'avenir
-export const BT_IDS = ['trend', 'breakout', 'meanrev', 'consensus', 'mom30', 'ema200']; // financement et liquidations n'ont pas d'historique ici → non testables honnêtement
+export const BT_IDS = ['trend', 'breakout', 'meanrev', 'consensus', 'mom30', 'ema200', 'donchian', 'supertrend', 'ema2050d']; // financement et liquidations n'ont pas d'historique ici → non testables honnêtement
 /** Signal à la barre j : bougies fermées avant j + une bougie « en formation » réduite à son ouverture (rien du futur). Entrée à l'ouverture de j ; sortie sur signal = à l'ouverture suivant la clôture qui l'a produit. Chemin intra-barre pessimiste : le côté défavorable d'abord. */
 export function backtest(candles, id, { cfg = null, filter = null, win = null } = {}) {
-  const def = STRATS.find((s) => s.id === id), c0 = cfg || def?.cfg && { ...CFG, ...def.cfg } || CFG, book = new PaperBook(c0), n = candles.length, W = win || (def?.tf ? 320 : 130);
-  if (n < (def?.tf ? 280 : 80)) return { id, n: 0, closed: [], curve: [], maxDdPct: 0, note: 'historique insuffisant' };
-  const tf = (candles[1].time - candles[0].time) * 1000, base = STRATS.filter((s) => ['trend', 'breakout', 'meanrev'].includes(s.id)), COIN = 'BT', marks = {}, start = def?.tf ? 260 : 60, tMid = candles[Math.floor(n / 2)].time * 1000;
+  const def = STRATS.find((s) => s.id === id), c0 = cfg || def?.cfg && { ...CFG, ...def.cfg } || CFG, book = new PaperBook(c0), n = candles.length, W = win || def?.win || (def?.tf ? 320 : 130);
+  if (n < (def?.tf === '1d' ? 90 : def?.tf ? 280 : 80)) return { id, n: 0, closed: [], curve: [], maxDdPct: 0, note: 'historique insuffisant' };
+  const tf = (candles[1].time - candles[0].time) * 1000, base = STRATS.filter((s) => ['trend', 'breakout', 'meanrev'].includes(s.id)), COIN = 'BT', marks = {}, start = def?.tf === '1d' ? 72 : def?.tf ? 260 : 60, tMid = candles[Math.floor(n / 2)].time * 1000;
   const sigOf = (cs, ctx) => { if (id === 'consensus') return consensus(base.map((s) => ({ id: s.id, name: s.name, ...s.fn(cs, ctx, c0) }))); return def.fn(cs, ctx, c0); };
   for (let j = start; j < n; j++) {
     const cj = candles[j], now = cj.time * 1000, closedWin = candles.slice(Math.max(0, j - W), j);
