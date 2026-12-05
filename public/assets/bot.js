@@ -659,6 +659,14 @@ export function createBot(ctx) {
     const w = Math.max(0, Math.min(1, isNum(frac) ? frac : 0)) * 100;
     return `<span class="tm-bar"><i class="${tone}" style="width:${w.toFixed(1)}%"></i></span>`;
   }
+  // Journal commenté du trader LLM : ses derniers trades avec la raison donnée à l'ouverture, la confiance et le 2e avis
+  function llmJournal(cl) {
+    const last = [...cl].filter((x) => x.thesis || x.idea).sort((p, q) => q.exitT - p.exitT).slice(0, 12);
+    if (!last.length) return '';
+    const conf = (x) => (typeof x.conf === 'number' ? `${Math.round(x.conf * 100)} %` : '');
+    const sec = (x) => (x.second === 'agree' ? `<span class="up">${esc(t('bx.jAgree'))}</span>` : x.second === 'disagree' ? `<span class="dn">${esc(t('bx.jDisagree'))}</span>` : '');
+    return `<details class="bx-journal"><summary>${esc(t('bx.journalH'))} (${last.length})</summary>${last.map((x) => `<div class="bx-jrow"><div><b>${esc(x.market.toUpperCase())}</b> ${esc(x.side)} · ${esc(x.name || '')} · <span class="${cls(x.pnl)}">${signed(x.pnl)}</span>${conf(x) ? ` · ${conf(x)}` : ''} ${sec(x)}</div>${x.idea ? `<div class="bx-jidea">${esc(x.idea)}</div>` : ''}${x.thesis ? `<div class="bx-jwhy">${esc(x.thesis)}</div>` : ''}</div>`).join('')}</details>`;
+  }
   function accountHTML(a) {
     const ret = ((a.equity / a.capital) - 1) * 100;
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
@@ -676,6 +684,7 @@ export function createBot(ctx) {
         ${row(t('bx.llmTrades'), `${cl.length}`, `<em>${cl.length ? Math.round((w / cl.length) * 100) : 0} % ${esc(t('bot.winRate'))}</em>`)}
       </div>
       <div class="tm-curve" data-curve="${esc(a.id)}"></div>
+      ${llmJournal(cl)}
     </section>`;
     }
     return `<section class="tm-acct">

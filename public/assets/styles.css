@@ -1648,3 +1648,9 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .bx-evr i.e { background: var(--tm-mut); opacity: .6; }
 .bx-evr i.u { background: var(--tm-up); }
 .bx-evr i.d { background: var(--tm-dn); }
+
+.bx-journal { margin: 8px 0 0; font-size: 12px; }
+.bx-journal summary { cursor: pointer; color: var(--tm-mut); font-weight: 600; }
+.bx-jrow { padding: 6px 0; border-top: 1px solid var(--tm-line, rgba(128,128,128,.25)); }
+.bx-jidea { color: var(--tm-mut); font-style: italic; margin-top: 2px; }
+.bx-jwhy { margin-top: 2px; }
