@@ -1,0 +1,359 @@
+// AXON — terminal de marché crypto (tranche 1 : socle, terminal, graphiques).
+// Règle d'or : chaque chiffre affiché vient d'une source réelle nommée ; ce qui n'existe pas est écrit « n/a » / « non implémenté », jamais simulé.
+import { AxonChart, INDICATORS, TOOLS } from './chart.js';
+import * as HL from './lib/hl.js';
+import { LiveAggregator, applyCandle } from './lib/candles.js';
+import { scan, aggregateFunding } from './lib/scan.js';
+import { squarify } from './lib/treemap.js';
+import { realizedVol } from './lib/indicators.js';
+import { px as fmtPx, pct as fmtPct, usdK, sgnUsd, ago, esc } from './lib/fmt.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const BUILD = 'AXON 0.1 · slice 1';
+const TFS = ['1s', '5s', '15s', '30s', '1m', '5m', '15m', '1h', '4h', '1d', '1w'];
+const SUBSEC = { '1s': 1, '5s': 5, '15s': 15, '30s': 30 };
+const ZONES = [['LOS ANGELES', 'America/Los_Angeles', '#5aa0e0'], ['NEW YORK', 'America/New_York', '#e0b04c'], ['LONDON', 'Europe/London', '#e0605c'], ['MILAN', 'Europe/Rome', '#2ebd85'], ['MOSCOW', 'Europe/Moscow', '#8c7ae6'], ['HONG KONG', 'Asia/Hong_Kong', '#e08a4c'], ['TOKYO', 'Asia/Tokyo', '#5ec8c8'], ['SYDNEY', 'Australia/Sydney', '#c9a0ff'], ['UTC', 'UTC', '#8b95a3']];
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible : ignoré */ } } };
+
+const prefs = store.get('axon.prefs', {});
+const S = {
+  sym: prefs.sym || 'BTC', tf: prefs.tf || '15m', type: prefs.type || 'candles', ind: prefs.ind || { vwap: false }, log: !!prefs.log, view: 'chart', rtab: prefs.rtab || 'stream', btab: prefs.btab || 'positions',
+  ctxs: [], map: new Map(), mids: new Map(), pins: prefs.pins || ['BTC', 'ETH', 'SOL'], sort: { k: 'volUsd', d: -1 }, q: '', scan: [], seen: new Map(), news: [], newsErr: null, bot: null, botErr: null, botAt: 0,
+  alerts: store.get('axon.alerts', []), fired: [], filter: 'all', global: null, fng: null, rv: null, ctxAt: 0, ctxErr: null, rest: { ms: null }, book: null, cmp: null, xv: {}, log_: [], health: {},
+  lw: prefs.lw || 330, rw: prefs.rw || 340, bh: prefs.bh || 230, hide: prefs.hide || {},
+};
+const savePrefs = () => store.set('axon.prefs', { sym: S.sym, tf: S.tf, type: S.type, ind: S.ind, log: S.log, rtab: S.rtab, btab: S.btab, pins: S.pins, lw: S.lw, rw: S.rw, bh: S.bh, hide: S.hide });
+const log = (m, lvl = 'info') => { S.log_.unshift({ t: Date.now(), m, lvl }); S.log_.length = Math.min(S.log_.length, 200); if (S.btab === 'log') renderBottom(); };
+const toast = (m) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = m; $('#toast').appendChild(d); setTimeout(() => d.remove(), 6000); };
+const get = async (url, ms = 9000) => { const r = await fetch(url, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); if (r.headers.get('X-SW-Cache')) throw new Error('réponse du cache hors ligne (périmée)'); return r.json(); };
+const canon = (s) => S.ctxs.find((c) => c.coin.toUpperCase() === String(s || '').toUpperCase())?.coin;
+const cls = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : 'mut');
+
+// ====================================================== démarrage : vérifications réelles
+const CHECKS = [
+  ['Hyperliquid REST (contexts)', async () => { const t = performance.now(); S.ctxs = await HL.contexts(); indexCtx(); S.rest.ms = Math.round(performance.now() - t); S.ctxAt = Date.now(); return `${S.ctxs.length} perps · ${S.rest.ms} ms`; }],
+  ['Hyperliquid WebSocket', () => new Promise((res, rej) => { const to = setTimeout(() => rej(new Error('pas de réponse en 8 s')), 8000); startSocket((st) => { if (st === 'open') { clearTimeout(to); res('connecté'); } }); })],
+  ['Marches API · crypto (cap., dominance)', async () => { const d = await get('/api/crypto'); S.global = d.global || null; if (!S.global) throw new Error('données globales absentes'); return d.source || 'ok'; }],
+  ['Marches API · sentiment (Fear & Greed)', async () => { const d = await get('/api/sentiment'); S.fng = d.fng?.now || null; if (!S.fng) throw new Error('indice absent'); return `${S.fng.value} ${S.fng.label}`; }],
+  ['Marches API · bot paper (comptes)', async () => { await loadBot(); return `${S.bot?.accounts?.length ?? 0} comptes`; }],
+  ['Actualités (Yahoo Finance via Marches)', async () => { await loadNews(); if (S.newsErr) throw new Error(S.newsErr); return `${S.news.length} titres`; }],
+  ['Coinbase Exchange (spot, comparaison)', async () => { const t = await get('https://api.exchange.coinbase.com/products/BTC-USD/ticker', 6000); if (!(+t.price > 0)) throw new Error('prix invalide'); return `BTC ${fmtPx(+t.price)}`; }],
+];
+const DISABLED = [['Liquidations (flux dédié)', 'aucune source gratuite fiable branchée'], ['Baleines / on-chain', 'non implémenté (tranche suivante)'], ['Options / volatilité implicite', 'non implémenté'], ['Agents AXON', 'non implémenté — seul le trader LLM paper du bot est lisible'], ['Exécution réelle', 'désactivée par politique : paper uniquement']];
+
+async function boot() {
+  const box = $('#boot-lines'); const row = (name) => { const d = document.createElement('div'); d.className = 'bl'; d.innerHTML = `<span>${esc(name)}</span><span class="d"></span><span class="s WAIT">WAIT</span>`; box.appendChild(d); return d; };
+  const rows = CHECKS.map(([n]) => row(n)); const set = (r, st, d) => { r.querySelector('.s').className = `s ${st}`; r.querySelector('.s').textContent = st; r.querySelector('.d').textContent = d; };
+  const crit = [0, 1]; const res = await Promise.all(CHECKS.map(async ([n, fn], i) => {
+    const t = performance.now();
+    try { const d = await fn(); const ms = performance.now() - t; set(rows[i], ms > 4000 ? 'DEGRADED' : 'READY', `${d} · ${Math.round(ms)} ms`); S.health[n] = 'READY'; log(`${n}: ${d}`); return true; }
+    catch (e) { set(rows[i], crit.includes(i) ? 'OFFLINE' : 'DEGRADED', String(e.message || e)); S.health[n] = crit.includes(i) ? 'OFFLINE' : 'DEGRADED'; log(`${n}: ${e.message || e}`, 'warn'); return false; }
+  }));
+  for (const [n, why] of DISABLED) { const r = row(n); set(r, 'DISABLED', why); }
+  const ok = res.every(Boolean), crits = crit.every((i) => res[i]);
+  $('#boot-state').textContent = ok ? 'ALL SYSTEMS READY' : crits ? 'DEGRADED — non-critical sources unavailable' : 'OFFLINE — market data unavailable';
+  const enter = () => { $('#boot').hidden = true; startApp(); };
+  if (ok) setTimeout(enter, 700); else { const b = $('#boot-enter'); b.hidden = false; b.textContent = crits ? 'ENTER (degraded)' : 'ENTER (no market data)'; b.onclick = enter; }
+}
+
+// ====================================================== données
+function indexCtx() { S.map = new Map(S.ctxs.map((c) => [c.coin, c])); S.scan = scan(S.ctxs); const now = Date.now(); const ids = new Set(S.scan.map((s) => s.id)); for (const s of S.scan) if (!S.seen.has(s.id)) S.seen.set(s.id, now); for (const k of [...S.seen.keys()]) if (!ids.has(k)) S.seen.delete(k); for (const s of S.scan) s.since = S.seen.get(s.id); }
+const markOf = (coin) => S.mids.get(coin) ?? S.map.get(coin)?.mark ?? null;
+async function loadCtx() { try { const t = performance.now(); S.ctxs = await HL.contexts(); S.rest.ms = Math.round(performance.now() - t); S.ctxAt = Date.now(); S.ctxErr = null; indexCtx(); } catch (e) { S.ctxErr = String(e.message || e); log(`contexts: ${S.ctxErr}`, 'warn'); } renderAll(); }
+async function loadBot() { try { const d = await get('/api/bot'); S.bot = d.data || d; S.botAt = Date.now(); S.botErr = null; } catch (e) { S.botErr = String(e.message || e); throw e; } }
+async function loadNews() {
+  const out = new Map(); let err = null;
+  await Promise.all(['bitcoin', 'ethereum', 'solana'].map(async (q) => { try { const d = await get(`/api/news?q=${q}`); for (const n of d.items || []) out.set(n.link, n); } catch (e) { err = String(e.message || e); } }));
+  if (out.size) { S.news = [...out.values()].sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 40); S.newsErr = null; } else S.newsErr = err || 'aucun titre';
+}
+async function loadRv() { try { const c = await HL.candles('BTC', '1h', Date.now() - 100 * 3600e3); S.rv = realizedVol(c.slice(-49).map((x) => x.close), 8760); } catch { S.rv = null; } }
+async function loadXv() { const coins = [...new Set(['BTC', 'ETH', 'SOL', S.sym])]; await Promise.all(coins.map(async (c) => { try { const t = await get(`https://api.exchange.coinbase.com/products/${c}-USD/ticker`, 5000); S.xv[c] = { px: +t.price, at: Date.now() }; } catch { S.xv[c] = { px: null, at: Date.now() }; } })); if (S.rtab === 'xven') renderRight(); }
+
+// ====================================================== WebSocket
+let sock = null, unsubs = [];
+function startSocket(onStatus) {
+  if (sock) { onStatus?.(sock.status); return; }
+  sock = new HL.HLSocket({ onStatus: (st) => { onStatus?.(st); if (st === 'stale' || st === 'reconnecting') log(`WebSocket ${st}`, 'warn'); renderTop(); renderStatus(); $('#stale').hidden = !(st === 'stale' || st === 'reconnecting'); } });
+  sock.connect();
+  sock.subscribe({ type: 'allMids' }, (d) => { for (const [k, v] of Object.entries(d.mids || {})) { const n = +v; if (n > 0) S.mids.set(k, n); } checkAlerts(); });
+}
+
+// ====================================================== graphique
+let chart = null, chartTok = 0, liveUnsub = null, agg = null, busyMore = false, exhausted = false, firstCandle = null;
+const barSecOf = (tf) => SUBSEC[tf] || HL.INTERVALS[tf];
+const hlInterval = (tf) => tf;
+function drKey(s) { return `axon.dr.${s}`; }
+function initChart() {
+  chart = new AxonChart($('#chart'), {
+    onLegend: renderLegend, onNeedMore: loadMore,
+    onDrawings: (list, tool) => { store.set(drKey(S.sym), list); document.querySelectorAll('#tools button').forEach((b) => b.classList.toggle('on', b.dataset.t === tool)); },
+    onAlert: (price) => addAlert(S.sym, price),
+  });
+  chart.setIndicators(S.ind); chart.setType(S.type); chart.setLog(S.log);
+}
+async function loadChart() {
+  const tok = ++chartTok; liveUnsub?.(); liveUnsub = null; agg = null; exhausted = false; firstCandle = null;
+  const tf = S.tf, sym = S.sym, sec = barSecOf(tf), key = `${sym}|${tf}`;
+  chart.setDrawings(store.get(drKey(sym), [])); chart.setAlerts(S.alerts.filter((a) => a.sym === sym)); renderBar(); $('#stale').hidden = true;
+  if (SUBSEC[tf]) {
+    agg = new LiveAggregator(sec, 900); chart.setData([], { barSec: sec, key }); S.sinceT = Date.now();
+    liveUnsub = sock?.subscribe({ type: 'trades', coin: sym }, (arr) => { if (tok !== chartTok) return; for (const t of HL.tradesFromWs(arr)) { const c = agg.push(t); if (c) chart.update(c); } renderLegend(null); });
+    renderBar(); return;
+  }
+  try {
+    const span = sec * 1500 * 1000, cs = await HL.candles(sym, hlInterval(tf), Date.now() - span);
+    if (tok !== chartTok) return; if (!cs.length) { toast(`${sym} ${tf}: aucune bougie reçue`); return; }
+    chart.setData(cs, { barSec: sec, key }); firstCandle = cs[0].time;
+    liveUnsub = sock?.subscribe({ type: 'candle', coin: sym, interval: hlInterval(tf) }, (d) => { if (tok !== chartTok) return; const c = HL.normCandle(d); if (c) chart.update(c); });
+    if (S.cmp) loadCompare();
+  } catch (e) { toast(`Graphique indisponible : ${e.message || e}`); log(`chart ${key}: ${e.message || e}`, 'warn'); }
+  renderBar(); renderLegend(null);
+}
+async function loadMore() {
+  if (busyMore || exhausted || SUBSEC[S.tf] || !chart.candles.length) return; busyMore = true; const tok = chartTok;
+  try { const sec = barSecOf(S.tf), end = chart.candles[0].time * 1000 - 1, older = await HL.candles(S.sym, hlInterval(S.tf), end - sec * 1000 * 1000, end); if (tok !== chartTok) return; if (!chart.prepend(older)) exhausted = true; } catch (e) { log(`historique: ${e.message || e}`, 'warn'); } finally { busyMore = false; }
+}
+async function loadCompare() { if (!S.cmp) { chart.setCompare(null); return; } try { const c = await HL.candles(S.cmp, hlInterval(SUBSEC[S.tf] ? '1m' : S.tf), Date.now() - barSecOf(SUBSEC[S.tf] ? '1m' : S.tf) * 1500 * 1000); chart.setCompare(c, S.cmp); } catch (e) { toast(`Comparaison indisponible : ${e.message}`); S.cmp = null; chart.setCompare(null); renderBar(); } }
+function renderLegend(c) {
+  const last = c || chart?.candles?.[chart.candles.length - 1]; const el = $('#legend'); if (!last) { el.innerHTML = `<div class="l1"><b>${esc(S.sym)}</b> <span class="mut">${SUBSEC[S.tf] ? `en attente d'échanges réels (${esc(S.tf)})…` : 'chargement…'}</span></div>`; return; }
+  const up = last.close >= last.open, k = up ? 'up' : 'down';
+  const ind = chart.indLegend(c?.time).map((i) => `<span style="color:${i.color}">${esc(i.label)} ${fmtPx(i.v)}</span>`).join('');
+  el.innerHTML = `<div class="l1"><b>${esc(S.sym)}-PERP · ${esc(S.tf)}</b><span class="${k}">O ${fmtPx(last.open)} H ${fmtPx(last.high)} L ${fmtPx(last.low)} C ${fmtPx(last.close)}</span>${last.chg != null ? `<span class="${cls(last.chg)}">${fmtPct(last.chg)}</span>` : ''}<span class="mut">V ${last.volume >= 1000 ? (last.volume / 1000).toFixed(1) + 'K' : last.volume.toFixed(2)}</span></div>${ind ? `<div class="l2">${ind}</div>` : ''}`;
+}
+function setSym(s0) { const s = canon(s0); if (!s) { toast(`Symbole inconnu : ${s0}`); return false; } S.sym = s; S.book = null; savePrefs(); S.cmp = S.cmp === s ? null : S.cmp; loadChart(); subscribeBook(); renderWatch(); renderBar(); if (S.view !== 'chart') setView('chart'); loadXv(); return true; }
+function setTf(tf) { if (!TFS.includes(tf)) { toast(`Unité inconnue : ${tf}`); return; } S.tf = tf; savePrefs(); loadChart(); if (S.view === 'norm') renderNorm(); }
+function setType(t) { if (!['candles', 'ohlc', 'line', 'area', 'ha'].includes(t)) { toast(`Type inconnu : ${t}`); return; } S.type = t; savePrefs(); chart.setType(t); renderBar(); }
+function toggleInd(k) { S.ind = { ...S.ind, [k]: !S.ind[k] }; savePrefs(); chart.setIndicators(S.ind); renderLegend(null); renderBar(); }
+function setLog() { S.log = !S.log; savePrefs(); chart.setLog(S.log); renderBar(); }
+
+function renderBar() {
+  const c = S.map.get(S.sym), tfs = TFS.map((t) => `<button type="button" data-tf="${t}" class="${t === S.tf ? 'on' : ''}">${t}</button>`).join('');
+  const types = ['candles', 'ohlc', 'line', 'area', 'ha'].map((t) => `<option value="${t}" ${t === S.type ? 'selected' : ''}>${t === 'ha' ? 'Heikin-Ashi' : t}</option>`).join('');
+  const src = SUBSEC[S.tf] ? `bougies ${S.tf} construites des échanges réels depuis ${S.sinceT ? new Date(S.sinceT).toISOString().slice(11, 19) + ' UTC' : 'maintenant'} (pas d'historique sous la minute)` : 'Hyperliquid · historique + flux';
+  $('#chart-bar').innerHTML = `<span class="sym">${esc(S.sym)}-PERP</span><span class="mono ${cls(c?.change24hPct)}">${c ? fmtPx(markOf(S.sym)) + ' ' + fmtPct(c.change24hPct) : '—'}</span><div class="grp">${tfs}</div><select id="type-sel" aria-label="Chart type">${types}</select><button type="button" id="ind-btn">Indicators (${Object.values(S.ind).filter(Boolean).length})</button><button type="button" id="log-btn" class="${S.log ? 'on' : ''}">LOG</button><button type="button" id="cmp-btn" class="${S.cmp ? 'on' : ''}">${S.cmp ? 'VS ' + esc(S.cmp) + ' ✕' : 'COMPARE'}</button><button type="button" id="fit-btn">FIT</button><button type="button" id="fs-btn">FULL</button><span class="sp"></span><span class="src">${esc(src)}</span>`;
+}
+function indMenu(btn) {
+  let m = $('#ind-menu'); if (m) { m.remove(); return; } m = document.createElement('div'); m.id = 'ind-menu';
+  m.innerHTML = Object.entries(INDICATORS).map(([k, d]) => `<label><input type="checkbox" data-k="${k}" ${S.ind[k] ? 'checked' : ''}> <span style="color:${d.color}">■</span> ${esc(d.label)} ${Object.values(d.params).length ? `<i class="mut">(${Object.values(d.params).join(',')})</i>` : ''}</label>`).join('');
+  const r = btn.getBoundingClientRect(); m.style.left = `${r.left}px`; m.style.top = `${r.bottom + 2}px`; document.body.appendChild(m);
+  m.addEventListener('change', (e) => { toggleInd(e.target.dataset.k); }); setTimeout(() => document.addEventListener('pointerdown', function h(e) { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener('pointerdown', h); } }), 0);
+}
+function renderTools() { const short = { cursor: '☝', select: '✎', hline: '─', vline: '│', trend: '╱', channel: '▱', arrow: '→', rect: '▭', fib: 'Fib', fan: 'Fan', measure: '↔', position: 'L/S', text: 'T', free: '✐', alert: '🔔' }; $('#tools').innerHTML = Object.entries(TOOLS).map(([k, n]) => `<button type="button" data-t="${k}" title="${n}" class="${k === 'cursor' ? 'on' : ''}">${short[k]}</button>`).join('') + '<hr><button type="button" data-a="undo" title="Undo (Ctrl+Z)">↶</button><button type="button" data-a="redo" title="Redo (Ctrl+Y)">↷</button><button type="button" data-a="clear" title="Delete all drawings on this symbol">✕</button>'; }
+
+// ====================================================== alertes de prix
+function addAlert(sym, price) { const last = markOf(sym); if (!(price > 0) || !(last > 0)) return; S.alerts.push({ id: Date.now(), sym, price, dir: price > last ? 'above' : 'below', done: false, at: Date.now() }); store.set('axon.alerts', S.alerts); chart.setAlerts(S.alerts.filter((a) => a.sym === S.sym)); toast(`Alerte ${sym} ${price > last ? '≥' : '≤'} ${fmtPx(price)}`); renderBottom(); }
+function checkAlerts() {
+  let ch = false; for (const a of S.alerts) { if (a.done) continue; const p = markOf(a.sym); if (!(p > 0)) continue; if ((a.dir === 'above' && p >= a.price) || (a.dir === 'below' && p <= a.price)) { a.done = true; a.firedAt = Date.now(); a.firedPx = p; S.fired.unshift(a); ch = true; toast(`ALERTE ${a.sym} ${a.dir === 'above' ? '≥' : '≤'} ${fmtPx(a.price)} (marque ${fmtPx(p)})`); log(`Alerte déclenchée ${a.sym} ${fmtPx(a.price)}`); } }
+  if (ch) { store.set('axon.alerts', S.alerts); chart.setAlerts(S.alerts.filter((a) => a.sym === S.sym)); renderBottom(); if (S.rtab === 'stream') renderRight(); }
+}
+
+// ====================================================== profondeur / carnet
+let bookUnsub = null;
+function subscribeBook() { bookUnsub?.(); bookUnsub = sock?.subscribe({ type: 'l2Book', coin: S.sym }, (d) => { const b = HL.parseBook(d); if (!b) return; S.book = { ...b, at: Date.now() }; if (S.rtab === 'book') renderRight(); if (S.view === 'depth') drawDepth(); }); }
+function drawDepth() {
+  const cv = $('#depth'), b = S.book; const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; } const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#07090c'; g.fillRect(0, 0, W, H);
+  if (!b) { g.fillStyle = '#6f7b89'; g.font = '12px monospace'; g.fillText('Carnet en attente (l2Book)…', 20, 30); return; }
+  const cum = (a) => { let s = 0; return a.map((l) => ({ px: l.px, c: (s += l.sz) })); }; const bids = cum(b.bids), asks = cum(b.asks), mid = (b.bids[0].px + b.asks[0].px) / 2;
+  const lo = bids.at(-1).px, hi = asks.at(-1).px, span = Math.min(mid - lo, hi - mid) * 1.0 || 1, xmin = mid - span, xmax = mid + span, ymax = Math.max(bids.filter((l) => l.px >= xmin).at(-1)?.c || 0, asks.filter((l) => l.px <= xmax).at(-1)?.c || 0) * 1.05 || 1;
+  const X = (p) => ((p - xmin) / (xmax - xmin)) * (W - 70), Y = (c) => H - 24 - (c / ymax) * (H - 44);
+  const area = (arr, col, f) => { g.beginPath(); g.moveTo(X(arr[0].px), Y(0)); let prev = 0; for (const l of arr) { if (l.px < xmin || l.px > xmax) continue; g.lineTo(X(l.px), Y(prev)); g.lineTo(X(l.px), Y(l.c)); prev = l.c; } g.lineTo(X(arr.filter((l) => l.px >= xmin && l.px <= xmax).at(-1)?.px ?? mid), Y(0)); g.closePath(); g.fillStyle = f; g.fill(); g.strokeStyle = col; g.lineWidth = 1.2; g.stroke(); };
+  area(bids, '#2ebd85', 'rgba(46,189,133,.22)'); area(asks, '#f6465d', 'rgba(246,70,93,.22)');
+  g.fillStyle = '#6f7b89'; g.font = '10px monospace'; g.strokeStyle = '#151a21'; for (let i = 0; i <= 4; i++) { const p = xmin + ((xmax - xmin) * i) / 4; g.fillText(fmtPx(p), X(p) - 18, H - 8); g.beginPath(); g.moveTo(X(p), 0); g.lineTo(X(p), H - 24); g.stroke(); }
+  g.fillStyle = '#f5a623'; g.fillText(`${S.sym} mid ${fmtPx(mid)} · spread ${((b.asks[0].px - b.bids[0].px) / mid * 1e4).toFixed(2)} bps · cumulative size (coins) · Hyperliquid l2Book`, 8, 14);
+}
+
+// ====================================================== horloges, barre supérieure, statut
+const fmtZ = {}; const zf = (tz) => (fmtZ[tz] ||= new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }));
+const zn = (tz) => new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value || '';
+function renderClocks() {
+  const el = $('#clocks'); if (!el.children.length) el.innerHTML = ZONES.map(([n, , c]) => `<div class="clk" style="--c:${c}"><span class="z">${n}<i></i></span><span class="t"></span></div>`).join('');
+  const now = new Date(); ZONES.forEach(([, tz], i) => { const d = el.children[i]; d.querySelector('.t').textContent = zf(tz).format(now); if (now.getSeconds() === 0 || !d.dataset.z) { d.querySelector('i').textContent = zn(tz); d.dataset.z = 1; } });
+}
+const statusDot = (st) => `<span class="dot ${st === 'open' ? 'ok' : st === 'stale' || st === 'reconnecting' || st === 'connecting' ? 'warn' : 'bad'}"></span>`;
+function renderTop() {
+  const t = (k, v, c = '', extra = '') => `<span class="tb ${extra}"><span class="k">${k}</span><span class="v ${c}">${v}</span></span>`;
+  const px3 = ['BTC', 'ETH', 'SOL'].map((s) => { const c = S.map.get(s); return `<span class="tb click" data-sym="${s}"><span class="k">${s}</span><span class="v">${c ? fmtPx(markOf(s)) : '—'}</span><span class="v ${cls(c?.change24hPct)}">${c ? fmtPct(c.change24hPct, 1) : ''}</span></span>`; }).join('');
+  const vol = S.ctxs.reduce((s, c) => s + (c.volUsd || 0), 0), fund = aggregateFunding(S.ctxs.filter((c) => c.volUsd >= 20e6));
+  const g = S.global;
+  $('#topbar').innerHTML = `<span class="brand">AXON</span>${px3}${t('MCAP', g ? usdK(g.totalMarketCap) : 'n/a')}${t('BTC.D', g ? g.btcDominance.toFixed(1) + '%' : 'n/a')}${t('F&G', S.fng ? `${S.fng.value}` : 'n/a', S.fng && S.fng.value < 25 ? 'down' : S.fng && S.fng.value > 60 ? 'up' : '')}${t('HL VOL 24H', S.ctxs.length ? usdK(vol) : 'n/a')}${t('FUND (OI-W)', fund == null ? 'n/a' : fmtPct(fund, 1) + '/y', fund > 25 ? 'up' : fund < 0 ? 'down' : '')}${t('BTC RV', S.rv == null ? 'n/a' : S.rv.toFixed(0) + '%')}${t('LIQ', 'n/a', 'mut')}<span class="sp" style="flex:1"></span><span class="tb">${statusDot(sock?.status)}<span class="k">HL WS</span><span class="v">${esc(sock?.status || 'off')}</span></span><span class="tb"><span class="badge on">PAPER</span><span class="badge">LIVE OFF</span></span><span class="tb"><span class="v" id="utc"></span></span>`;
+  tickUtc();
+}
+const tickUtc = () => { const e = $('#utc'); if (e) e.textContent = new Date().toISOString().slice(0, 19).replace('T', ' ') + 'Z'; };
+function renderStatus() {
+  const age = S.ctxAt ? ago(Date.now() - S.ctxAt) : '—';
+  $('#status').innerHTML = `<span>${statusDot(sock?.status)} WS <b>${esc(sock?.status || 'off')}</b> · msgs <b>${sock?.msgCount ?? 0}</b> · reconnects <b>${sock?.reconnects ?? 0}</b></span><span>REST <b>${S.rest.ms ?? '—'} ms</b> · contexts <b>${age}</b>${S.ctxErr ? ' <span class="down">ERR</span>' : ''}</span><span>bot <b>${S.botAt ? ago(Date.now() - S.botAt) : 'n/a'}</b>${S.botErr ? ' <span class="down">ERR</span>' : ''}</span><span style="flex:1"></span><span>Mode <b>PAPER</b> · live execution disabled · sources: Hyperliquid, CoinGecko, Coinbase, Yahoo</span><span>${BUILD}</span>`;
+}
+
+// ====================================================== liste de suivi
+function llmOpen() { return (S.bot?.accounts?.find((a) => a.id === 'llm')?.open || []); }
+function renderWatch() {
+  const q = S.q.trim().toUpperCase(), head = [['', ''], ['SYM', 'coin'], ['OI', 'oiUsd'], ['LAST', 'mark'], ['24H', 'change24hPct'], ['VOL', 'volUsd'], ['FUND/Y', 'fundingAnnPct'], ['', '']];
+  $('#wl-head').innerHTML = head.map(([n, k], i) => `<span data-k="${k}" class="${i >= 2 && i < 7 ? 'r' : ''}">${n}${S.sort.k === k ? (S.sort.d > 0 ? '▲' : '▼') : ''}</span>`).join('');
+  let rows = S.ctxs.filter((c) => !q || c.coin.toUpperCase().includes(q)); const { k, d } = S.sort;
+  rows = rows.sort((a, b) => ((S.pins.includes(b.coin) ? 1 : 0) - (S.pins.includes(a.coin) ? 1 : 0)) || (k === 'coin' ? a.coin.localeCompare(b.coin) * d : ((a[k] ?? -Infinity) - (b[k] ?? -Infinity)) * d)).slice(0, 400);
+  const mx = Math.max(1, ...S.ctxs.map((c) => c.volUsd)), sig = new Map(S.scan.map((s) => [s.coin, s.severity])), bot = new Map(llmOpen().map((p) => [String(p.market).toUpperCase(), p.side]));
+  $('#wl-count').textContent = `${rows.length}/${S.ctxs.length} perps`;
+  $('#wl-body').innerHTML = rows.map((c) => `<div class="wl-row ${c.coin === S.sym ? 'sel' : ''}" data-sym="${esc(c.coin)}"><span class="pin ${S.pins.includes(c.coin) ? 'on' : ''}" data-pin="${esc(c.coin)}">★</span><span class="sym">${esc(c.coin)}${bot.has(c.coin) ? `<span class="${bot.get(c.coin) === 'long' ? 'up' : 'down'}" title="Bot LLM paper position (${bot.get(c.coin)})"> ${bot.get(c.coin) === 'long' ? '▲' : '▼'}</span>` : ''}</span><span class="r mono mut">${usdK(c.oiUsd)}</span><span class="r mono">${fmtPx(markOf(c.coin))}</span><span class="r mono ${cls(c.change24hPct)}">${fmtPct(c.change24hPct, 1)}</span><span class="r mono">${usdK(c.volUsd)}</span><span class="r mono ${c.fundingAnnPct > 40 ? 'up' : c.fundingAnnPct < -15 ? 'down' : 'mut'}">${c.fundingAnnPct.toFixed(0)}%</span><span>${sig.has(c.coin) ? `<span class="ev s${sig.get(c.coin)}" title="Scanner signal"></span>` : ''}</span><i class="vb" style="width:${(c.volUsd / mx * 100).toFixed(1)}%"></i></div>`).join('') || '<div class="empty">Aucun symbole.</div>';
+}
+
+// ====================================================== vues : NORM / HEAT / DEPTH
+const VIEWS = [['chart', 'CHART'], ['norm', 'NORM'], ['heat', 'HEAT'], ['depth', 'DEPTH']];
+function renderViews() { $('#views').innerHTML = VIEWS.map(([k, n]) => `<button type="button" role="tab" data-v="${k}" aria-selected="${S.view === k}">${n}</button>`).join(''); }
+function setView(v) {
+  S.view = v; renderViews(); $('#chart').style.visibility = v === 'chart' ? '' : 'hidden'; $('#legend').hidden = v !== 'chart'; $('#tools').style.visibility = v === 'chart' ? '' : 'hidden'; $('#chart-bar').style.display = ''; $('#depth').hidden = v !== 'depth'; $('#norm').hidden = v !== 'norm'; $('#heat').hidden = v !== 'heat';
+  if (v === 'heat') renderHeat(); if (v === 'norm') renderNorm(); if (v === 'depth') drawDepth();
+}
+const heatCol = (p) => { const a = Math.min(1, Math.abs(p) / 10); return p >= 0 ? `rgb(${Math.round(20 + 10 * (1 - a))},${Math.round(60 + 110 * a)},${Math.round(45 + 40 * a)})` : `rgb(${Math.round(70 + 170 * a)},${Math.round(30 + 10 * (1 - a))},${Math.round(40 + 25 * (1 - a))})`; };
+function renderHeat() {
+  const el = $('#heat'); if (!S.ctxs.length) { el.innerHTML = '<div class="empty">Aucune donnée de marché.</div>'; return; }
+  const items = [...S.ctxs].sort((a, b) => b.volUsd - a.volUsd).slice(0, 70).map((c) => ({ id: c.coin, weight: c.volUsd, c })); const W = el.clientWidth, H = el.clientHeight;
+  el.innerHTML = `<div class="treemap">${squarify(items, 0, 0, W, H).map((t) => `<div class="tm" data-sym="${esc(t.item.id)}" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;background:${heatCol(t.item.c.change24hPct)}" title="${esc(t.item.id)} · 24h vol ${usdK(t.item.c.volUsd)}"><b>${esc(t.item.id)}</b>${t.w > 46 && t.h > 30 ? fmtPct(t.item.c.change24hPct, 1) : ''}</div>`).join('')}</div><div class="heat-note">Surface = volume 24 h (Hyperliquid perps) · couleur = variation 24 h · échelle ±10 %</div>`;
+}
+let normCharts = [];
+async function renderNorm() {
+  const el = $('#norm'); normCharts.forEach((c) => { try { c.remove(); } catch { /* retiré */ } }); normCharts = []; el.innerHTML = '<div class="empty">Chargement…</div>';
+  const top = [...new Set([S.sym, 'BTC', 'ETH', 'SOL', ...[...S.ctxs].sort((a, b) => b.volUsd - a.volUsd).map((c) => c.coin)])].slice(0, 5), tf = SUBSEC[S.tf] ? '1m' : S.tf, sec = HL.INTERVALS[tf], tok = ++normTok;
+  const data = await Promise.all(top.map((c) => HL.candles(c, tf, Date.now() - sec * 300 * 1000).catch(() => [])));
+  if (tok !== normTok || S.view !== 'norm') return;
+  el.innerHTML = `<div class="normwrap">${top.map((c) => `<div class="np"><div class="nl" data-l="${c}"></div><div class="nc" data-c="${c}" style="position:absolute;inset:0"></div></div>`).join('')}</div>`;
+  top.forEach((c, i) => { const d = data[i]; const host = el.querySelector(`[data-c="${c}"]`); if (!d.length) { host.innerHTML = `<div class="empty">${esc(c)} : données indisponibles</div>`; return; }
+    const ch = window.LightweightCharts.createChart(host, { autoSize: true, layout: { background: { color: '#07090c' }, textColor: '#8b95a3', fontSize: 10 }, grid: { vertLines: { color: '#0e1217' }, horzLines: { color: '#0e1217' } }, rightPriceScale: { borderColor: '#161b22' }, timeScale: { borderColor: '#161b22', timeVisible: true }, localization: { priceFormatter: (v) => v.toFixed(2) + '%' } });
+    const s = ch.addSeries(window.LightweightCharts.BaselineSeries, { baseValue: { type: 'price', price: 0 }, topLineColor: '#2ebd85', topFillColor1: 'rgba(46,189,133,.38)', topFillColor2: 'rgba(46,189,133,.04)', bottomLineColor: '#f6465d', bottomFillColor1: 'rgba(246,70,93,.04)', bottomFillColor2: 'rgba(246,70,93,.38)', lineWidth: 1.5, priceLineVisible: false });
+    const base = d[0].close; s.setData(d.map((x) => ({ time: x.time, value: (x.close / base - 1) * 100 }))); ch.timeScale().fitContent(); normCharts.push(ch);
+    const last = (d.at(-1).close / base - 1) * 100; el.querySelector(`[data-l="${c}"]`).innerHTML = `<b>${esc(c)}</b> <span class="${cls(last)}">${fmtPct(last)}</span> <span class="mut">since ${new Date(d[0].time * 1000).toISOString().slice(5, 16).replace('T', ' ')}Z · ${tf}</span>`; });
+}
+let normTok = 0;
+
+// ====================================================== panneau de droite
+const EVF = [['all', 'ALL'], ['scan', 'SCAN'], ['news', 'NEWS'], ['alert', 'ALERT'], ['bot', 'BOT']];
+const RT = [['stream', 'STREAM'], ['book', 'BOOK'], ['xven', 'XVEN']];
+const hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
+function streamEvents() {
+  const ev = [];
+  for (const s of S.scan) ev.push({ t: s.since, tag: 'scan', text: s.text, src: `${s.source} · observed`, sym: s.coin, sev: s.severity });
+  for (const n of S.news) if (n.time) ev.push({ t: n.time, tag: 'news', text: n.title, src: n.publisher || 'Yahoo Finance', link: n.link });
+  for (const a of S.fired) ev.push({ t: a.firedAt, tag: 'alert', text: `${a.sym} ${a.dir === 'above' ? '≥' : '≤'} ${fmtPx(a.price)} touched (mark ${fmtPx(a.firedPx)})`, src: 'AXON alert', sym: a.sym });
+  for (const p of (S.bot?.accounts?.find((a) => a.id === 'llm')?.closed || []).slice(-8)) if (p.exitT) ev.push({ t: p.exitT * 1000, tag: 'bot', text: `LLM paper ${String(p.market).toUpperCase()} ${p.side} closed ${p.pnl >= 0 ? '+' : ''}${Math.round(p.pnl)} USD (${p.reason})`, src: 'Marches bot · paper', sym: String(p.market).toUpperCase() });
+  return ev.sort((a, b) => b.t - a.t);
+}
+function renderRight() {
+  $('#rtabs').innerHTML = RT.map(([k, n]) => `<button type="button" role="tab" data-r="${k}" aria-selected="${S.rtab === k}">${n}</button>`).join(''); const b = $('#rbody');
+  if (S.rtab === 'stream') {
+    let ev = streamEvents(); if (S.filter !== 'all') ev = ev.filter((e) => e.tag === S.filter);
+    b.innerHTML = `<div class="chips">${EVF.map(([k, n]) => `<button type="button" class="chip ${S.filter === k ? 'on' : ''}" data-f="${k}">${n}</button>`).join('')}</div>${S.newsErr && (S.filter === 'all' || S.filter === 'news') ? `<div class="note">News: ${esc(S.newsErr)}</div>` : ''}` + (ev.map((e) => `<div class="ev-row ${e.sym ? 'click' : ''}" ${e.sym ? `data-sym="${esc(e.sym)}"` : ''}><span class="mono mut">${hhmm(e.t)}</span><span class="tg ${e.tag}">${e.tag.toUpperCase()}</span><span>${e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener noreferrer">${esc(e.text)}</a>` : esc(e.text)}<div class="src">${esc(e.src)}</div></span></div>`).join('') || '<div class="empty">Aucun événement observé pour ce filtre.</div>') + '<div class="note">Le scanner est déterministe : chaque ligne = une valeur mesurée sur Hyperliquid, avec son seuil. Aucune prédiction, aucun événement simulé.</div>';
+  } else if (S.rtab === 'book') {
+    const bk = S.book; if (!bk) { b.innerHTML = '<div class="empty">Carnet en attente (WebSocket l2Book)…</div>'; return; }
+    const N = 14, asks = bk.asks.slice(0, N), bids = bk.bids.slice(0, N), mx = Math.max(...asks.map((l) => l.sz), ...bids.map((l) => l.sz)); const mid = (asks[0].px + bids[0].px) / 2;
+    const row = (l, k) => `<div class="lrow ${k}"><i class="bar" style="width:${(l.sz / mx * 100).toFixed(0)}%"></i><span class="${k === 'ask' ? 'down' : 'up'}">${fmtPx(l.px)}</span><span class="r">${l.sz.toFixed(l.sz < 10 ? 3 : 1)}</span><span class="r mut">${usdK(l.sz * l.px)}</span></div>`;
+    b.innerHTML = `<div class="ladder"><div class="lrow mut"><span>${esc(S.sym)} price</span><span class="r">size</span><span class="r">notional</span></div>${asks.slice().reverse().map((l) => row(l, 'ask')).join('')}<div class="mid"><span>spread ${((asks[0].px - bids[0].px) / mid * 1e4).toFixed(2)} bps</span><span>${fmtPx(mid)}</span></div>${bids.map((l) => row(l, 'bid')).join('')}</div>${bk.crossed ? '<div class="note down">Carnet croisé : donnée suspecte, ignorez-la.</div>' : ''}<div class="note">Hyperliquid l2Book · ${ago(Date.now() - bk.at)} · 20 niveaux agrégés par la bourse.</div>`;
+  } else {
+    const r = ['BTC', 'ETH', 'SOL', ...(['BTC', 'ETH', 'SOL'].includes(S.sym) ? [] : [S.sym])].map((c) => { const hl = markOf(c), cb = S.xv[c]?.px; const diff = hl && cb ? (hl / cb - 1) * 1e4 : null; return `<tr><td><b>${c}</b></td><td class="r mono">${fmtPx(hl)}</td><td class="r mono">${cb ? fmtPx(cb) : 'n/a'}</td><td class="r mono ${cls(diff)}">${diff == null ? '—' : diff.toFixed(1) + ' bps'}</td></tr>`; }).join('');
+    b.innerHTML = `<table><tr><th>COIN</th><th class="r">HL PERP</th><th class="r">COINBASE SPOT</th><th class="r">DIFF</th></tr>${r}</table><div class="note">Écart perp − spot : base + décalage d'horodatage entre deux API REST. Ce n'est pas une opportunité d'arbitrage (frais, financement et latence non inclus). Binance indisponible depuis ce navigateur.</div>`;
+  }
+}
+
+// ====================================================== panneau du bas
+const BT = [['positions', 'POSITIONS'], ['fills', 'FILLS'], ['alerts', 'ALERTS'], ['agents', 'AGENTS'], ['risk', 'RISK'], ['modules', 'MODULES'], ['log', 'LOG']];
+const MODULES = [['Chart engine', 'live', 'Lightweight Charts + indicateurs maison validés, 14 outils de dessin, 1 s–1 sem'], ['Market data', 'live', 'Hyperliquid REST + WS, reconnexion, statut stale'], ['Scanner', 'live', 'déterministe sur contextes Hyperliquid (4 règles)'], ['Positions / PnL', 'part', 'lecture seule du compte LLM paper du bot ; pas de positions AXON'], ['Risk', 'part', 'lecture + politique documentée ; aucun moteur de blocage (rien à exécuter)'], ['News', 'part', 'titres Yahoo seulement, pas de classement ni de résumé'], ['Order book', 'live', 'Hyperliquid l2Book (profondeur + échelle)'], ['Heatmap / normalisation', 'live', 'volume × variation 24 h ; multi-actifs normalisés'], ['Liquidations', 'todo', 'aucun flux gratuit fiable branché'], ['On-chain / baleines', 'todo', 'non implémenté'], ['Options / vol implicite', 'todo', 'non implémenté'], ['Footprint / flux d\'ordres', 'block', 'l\'API publique ne fournit que ~10 échanges récents : flux historique indisponible'], ['Prévisions', 'todo', 'non implémenté — aucune prévision affichée'], ['Agents AXON', 'todo', 'non implémenté ; aucune activité d\'agent simulée'], ['Exécution réelle', 'block', 'désactivée par politique (paper uniquement)']];
+function renderBottom() {
+  $('#btabs').innerHTML = BT.map(([k, n]) => `<button type="button" role="tab" data-b="${k}" aria-selected="${S.btab === k}">${n}</button>`).join(''); const b = $('#bbody'), acc = S.bot?.accounts?.find((a) => a.id === 'llm');
+  const noBot = `<div class="empty">Données du bot indisponibles${S.botErr ? ` (${esc(S.botErr)})` : ''}.</div>`;
+  if (S.btab === 'positions') {
+    if (!acc) { b.innerHTML = noBot; return; } const o = acc.open || [];
+    b.innerHTML = `<table><tr><th>MKT</th><th>SIDE</th><th class="r">ENTRY</th><th class="r">MARK (HL)</th><th class="r">STOP</th><th class="r">TARGET</th><th class="r">NOTIONAL</th><th class="r">P&amp;L (mark)</th><th class="r">P&amp;L (bot)</th><th>STRATEGY</th></tr>${o.map((p) => { const m = markOf(String(p.market).toUpperCase()), pnl = m && p.entry ? (p.side === 'long' ? 1 : -1) * (m / p.entry - 1) * p.notional : null; return `<tr><td><b>${esc(String(p.market).toUpperCase())}</b></td><td class="${p.side === 'long' ? 'up' : 'down'}">${esc(p.side)}</td><td class="r mono">${fmtPx(p.entry)}</td><td class="r mono">${fmtPx(m)}</td><td class="r mono">${p.sl ? fmtPx(p.sl) : '—'}</td><td class="r mono">${p.tp ? fmtPx(p.tp) : '—'}</td><td class="r mono">${usdK(p.notional)}</td><td class="r mono ${cls(pnl)}">${pnl == null ? '—' : sgnUsd(pnl)}</td><td class="r mono ${cls(p.pnl)}">${sgnUsd(p.pnl)}</td><td>${esc(p.name || p.sid)}</td></tr>`; }).join('') || '<tr><td colspan="10" class="empty">Aucune position ouverte.</td></tr>'}</table><div class="note">Compte papier « ${esc(acc.label)} » (argent fictif, ${usdK(acc.capital)}) · équité ${usdK(acc.equity)} · réalisé ${sgnUsd(acc.realized)} · non réalisé ${sgnUsd(acc.unrealized)} · snapshot ${ago(Date.now() - S.botAt)}. Aucune position AXON : l'exécution réelle est désactivée.</div>`;
+  } else if (S.btab === 'fills') {
+    if (!acc) { b.innerHTML = noBot; return; }
+    b.innerHTML = `<table><tr><th>CLOSED</th><th>MKT</th><th>SIDE</th><th class="r">ENTRY</th><th class="r">EXIT</th><th class="r">P&amp;L</th><th>REASON</th></tr>${[...(acc.closed || [])].reverse().slice(0, 60).map((p) => `<tr><td class="mono mut">${p.exitT ? new Date(p.exitT * 1000).toISOString().slice(5, 16).replace('T', ' ') : '—'}</td><td><b>${esc(String(p.market).toUpperCase())}</b></td><td class="${p.side === 'long' ? 'up' : 'down'}">${esc(p.side)}</td><td class="r mono">${fmtPx(p.entry)}</td><td class="r mono">${fmtPx(p.exit)}</td><td class="r mono ${cls(p.pnl)}">${sgnUsd(p.pnl)}</td><td>${esc(p.reason || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Aucune clôture.</td></tr>'}</table>`;
+  } else if (S.btab === 'alerts') {
+    b.innerHTML = `<table><tr><th>SYMBOL</th><th>CONDITION</th><th>STATE</th><th></th></tr>${S.alerts.map((a) => `<tr><td><b>${esc(a.sym)}</b></td><td class="mono">${a.dir === 'above' ? '≥' : '≤'} ${fmtPx(a.price)}</td><td class="${a.done ? 'mut' : 'amb'}">${a.done ? `triggered ${hhmm(a.firedAt)}Z` : 'armed'}</td><td><button type="button" data-del-alert="${a.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">Aucune alerte. Outil 🔔 sur le graphique ou ALERT &lt;prix&gt; dans la palette.</td></tr>'}</table><div class="note">Alertes évaluées dans ce navigateur sur le flux allMids Hyperliquid : elles ne se déclenchent que page ouverte. Aucune notification externe.</div>`;
+  } else if (S.btab === 'agents') {
+    b.innerHTML = `<div class="empty"><b class="amb">AXON AGENTS — NOT IMPLEMENTED</b><br>Aucun agent AXON n'existe encore, donc aucune activité n'est affichée.<br>Seul acteur automatique réel : le trader LLM paper du bot Telegram (BTC/ETH/SOL, argent fictif) — ${acc ? `modèle <span class="mono">${esc(acc.model || '?')}</span>, ${acc.open?.length || 0} position(s) ouverte(s), ${acc.closed?.length || 0} clôturée(s), phase ${esc(acc.phase)}.` : 'indisponible actuellement.'}</div>`;
+  } else if (S.btab === 'risk') {
+    const o = acc?.open || [], gross = o.reduce((s, p) => s + (p.notional || 0), 0), eq = acc?.equity || 0;
+    b.innerHTML = `<div class="empty" style="color:var(--txt)"><b class="amb">RISK POLICY (paper)</b><br>• Exécution réelle : <b class="down">DISABLED</b> — AXON ne peut envoyer aucun ordre.<br>• Mode : <b class="up">PAPER</b> par défaut, aucune clé de bourse n'est demandée ni stockée.<br>• Aucune donnée manquante n'est remplacée par une valeur par défaut : elle est affichée « n/a ».<br>${acc ? `• Compte LLM paper : exposition brute <b class="mono">${usdK(gross)}</b>${eq ? ` (${(gross / eq).toFixed(2)}× l'équité)` : ''} · perte max utilisée ${(acc.maxUsed * 100).toFixed(1)} % · ${o.length} position(s), chacune avec stop : ${o.every((p) => p.sl) ? 'oui' : '<b class="down">non</b>'}.` : '• Compte LLM paper : indisponible.'}<br><span class="mut">Document : docs/AXON_RISK_POLICY.md</span></div>`;
+  } else if (S.btab === 'modules') {
+    const lab = { live: 'LIVE', part: 'PARTIAL', block: 'BLOCKED', todo: 'NOT STARTED' };
+    b.innerHTML = MODULES.map(([n, s, d]) => `<div class="mod"><b>${esc(n)}</b><span class="st-${s}">${lab[s]}</span><span></span><span class="mut">${esc(d)}</span></div>`).join('');
+  } else b.innerHTML = `<table>${S.log_.map((l) => `<tr><td class="mono mut">${new Date(l.t).toISOString().slice(11, 19)}</td><td class="${l.lvl === 'warn' ? 'amb' : 'mut'}">${l.lvl}</td><td>${esc(l.m)}</td></tr>`).join('')}</table>`;
+}
+
+// ====================================================== palette de commandes
+const CMDS = [['CHART <sym>', 'ouvrir un symbole (ou tapez le symbole)'], ['TF <1s…1w>', 'unité de temps'], ['TYPE <candles|ohlc|line|area|ha>', 'type de graphique'], ['IND <sma|ema|bb|vwap|rsi|macd|stoch|obv|atr>', 'basculer un indicateur'], ['CMP <sym|off>', 'comparer avec un autre symbole'], ['LOG', 'échelle logarithmique'], ['FIT', 'recadrer'], ['FS', 'plein écran'], ['VIEW <chart|norm|heat|depth>', 'changer de vue'], ['ALERT <prix>', 'alerte de prix sur le symbole courant'], ['CLEAR', 'effacer les dessins du symbole'], ['SAVE <nom>', 'enregistrer l\'espace de travail'], ['LOAD <nom>', 'charger un espace de travail'], ['HELP', 'aide et raccourcis']];
+let palSel = 0;
+function palItems(q) {
+  const u = q.trim().toUpperCase(); if (!u) return CMDS.map(([c, d]) => ({ label: c, desc: d, run: () => { $('#pal-in').value = c.split(' ')[0] + ' '; palRender(); return true; } }));
+  const out = [], [cmd, ...args] = u.split(/\s+/), arg = args.join(' ');
+  const exec = { TF: () => setTf(args[0]?.toLowerCase()), TYPE: () => setType(args[0]?.toLowerCase()), IND: () => { const k = args[0]?.toLowerCase(); if (INDICATORS[k]) toggleInd(k); else toast(`Indicateur inconnu : ${args[0]}`); }, CMP: () => { if (!args[0] || args[0] === 'OFF') S.cmp = null; else if (canon(args[0])) S.cmp = canon(args[0]); else { toast(`Symbole inconnu : ${args[0]}`); return; } renderBar(); loadCompare(); }, LOG: setLog, FIT: () => chart.chart.timeScale().fitContent(), FS: () => chart.fullscreen(), VIEW: () => (VIEWS.some((v) => v[0] === args[0]?.toLowerCase()) ? setView(args[0].toLowerCase()) : toast('Vue inconnue')), ALERT: () => { const p = parseFloat(args[0]); if (p > 0) addAlert(S.sym, p); else toast('ALERT <prix>'); }, CLEAR: () => chart.clear(), HELP: showHelp, CHART: () => setSym(args[0] || ''), SAVE: () => saveWs(arg), LOAD: () => loadWs(arg) };
+  if (exec[cmd]) out.push({ label: u, desc: 'exécuter', run: () => { exec[cmd](); return true; } });
+  for (const c of S.ctxs.filter((c) => c.coin.toUpperCase().startsWith(cmd === 'CHART' ? (args[0] || '') : u)).sort((a, b) => b.volUsd - a.volUsd).slice(0, 8)) out.push({ label: `CHART ${c.coin}`, desc: `${fmtPx(markOf(c.coin))} ${fmtPct(c.change24hPct, 1)}`, run: () => setSym(c.coin) });
+  for (const [c, d] of CMDS) if (c.startsWith(cmd) && cmd !== c.split(' ')[0]) out.push({ label: c, desc: d, run: () => { $('#pal-in').value = c.split(' ')[0] + ' '; palRender(); return true; } });
+  return out;
+}
+function palRender() { const items = palItems($('#pal-in').value); palSel = Math.min(palSel, Math.max(0, items.length - 1)); $('#pal-list').innerHTML = items.map((it, i) => `<div class="pal-i ${i === palSel ? 'on' : ''}" data-i="${i}"><span>${esc(it.label)}</span><span>${esc(it.desc)}</span></div>`).join(''); palRender.items = items; }
+function palOpen() { $('#palette').hidden = false; $('#pal-in').value = ''; palSel = 0; palRender(); $('#pal-in').focus(); }
+function palClose() { $('#palette').hidden = true; }
+function palRun(i) { const it = palRender.items?.[i]; if (!it) return; if (it.run() !== true) return; if (!($('#pal-in').value.endsWith(' '))) palClose(); }
+function showHelp() { $('#help').hidden = false; $('#help').innerHTML = `<div class="hb"><h3>AXON — COMMANDES &amp; RACCOURCIS</h3><p><kbd>Ctrl</kbd>+<kbd>K</kbd> ou <kbd>/</kbd> palette · <kbd>?</kbd> aide · <kbd>Esc</kbd> fermer / annuler l'outil</p><p><kbd>Alt</kbd>+<kbd>W</kbd> liste · <kbd>Alt</kbd>+<kbd>I</kbd> flux · <kbd>Alt</kbd>+<kbd>E</kbd> bas · <kbd>Alt</kbd>+<kbd>1…4</kbd> vues · <kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> dessins · <kbd>Suppr</kbd> effacer le dessin choisi</p><table>${CMDS.map(([c, d]) => `<tr><td class="mono amb">${esc(c)}</td><td>${esc(d)}</td></tr>`).join('')}</table><p class="mut">Sources : Hyperliquid (cours, carnet, contextes), CoinGecko (capitalisation), alternative.me (Fear &amp; Greed), Yahoo Finance (titres), Coinbase (spot). Mode PAPER : aucun ordre réel.</p><p><button type="button" id="help-x">Fermer</button></p></div>`; $('#help-x').onclick = () => { $('#help').hidden = true; }; }
+
+// ====================================================== espaces de travail & disposition
+function wsState() { return { sym: S.sym, tf: S.tf, type: S.type, ind: S.ind, log: S.log, view: S.view, rtab: S.rtab, btab: S.btab, lw: S.lw, rw: S.rw, bh: S.bh, hide: S.hide }; }
+function saveWs(name) { name = (name || '').trim().toLowerCase().slice(0, 24); if (!name) { toast('SAVE <nom>'); return; } const all = store.get('axon.ws', {}); all[name] = wsState(); store.set('axon.ws', all); toast(`Espace « ${name} » enregistré`); }
+function loadWs(name) { name = (name || '').trim().toLowerCase(); const all = store.get('axon.ws', {}), w = all[name]; if (!w) { toast(`Aucun espace « ${name} » (${Object.keys(all).join(', ') || 'aucun'})`); return; } Object.assign(S, { type: w.type, ind: w.ind, log: w.log, rtab: w.rtab, btab: w.btab, lw: w.lw, rw: w.rw, bh: w.bh, hide: w.hide || {} }); chart.setIndicators(S.ind); chart.setType(S.type); chart.setLog(S.log); applyLayout(); renderRight(); renderBottom(); setView(w.view || 'chart'); S.tf = w.tf; setSym(w.sym); savePrefs(); toast(`Espace « ${name} » chargé`); }
+function applyLayout() { const a = $('#app'); a.style.setProperty('--lw', `${S.lw}px`); a.style.setProperty('--rw', `${S.rw}px`); a.style.setProperty('--bh', `${S.bh}px`); a.classList.toggle('no-left', !!S.hide.left); a.classList.toggle('no-right', !!S.hide.right); a.classList.toggle('no-bottom', !!S.hide.bottom); }
+function toggleHide(k) { S.hide[k] = !S.hide[k]; applyLayout(); savePrefs(); chart?.chart.timeScale().fitContent?.(); window.dispatchEvent(new Event('resize')); }
+function splitter(id, axis, key, min, max, invert) {
+  const el = $(id); el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag'); const start = axis === 'x' ? e.clientX : e.clientY, v0 = S[key];
+    const mv = (ev) => { const d = (axis === 'x' ? ev.clientX : ev.clientY) - start; S[key] = Math.max(min, Math.min(max, v0 + (invert ? -d : d))); applyLayout(); }; const up = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); savePrefs(); if (S.view === 'heat') renderHeat(); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); });
+}
+
+// ====================================================== assemblage
+function renderAll() { renderTop(); renderStatus(); renderWatch(); renderBar(); if (S.view === 'heat') renderHeat(); renderBottom(); if (S.rtab !== 'book') renderRight(); }
+let started = false;
+async function startApp() {
+  if (started) return; started = true; applyLayout(); renderClocks(); renderTools(); renderViews(); initChart(); renderTop(); renderStatus(); renderWatch(); renderBar(); renderRight(); renderBottom();
+  if (!S.map.has(S.sym)) S.sym = S.map.has('BTC') ? 'BTC' : S.ctxs[0]?.coin || 'BTC';
+  setView('chart'); await loadChart(); subscribeBook(); loadRv().then(renderTop); loadXv();
+  setInterval(renderClocks, 1000); setInterval(tickUtc, 1000); setInterval(renderStatus, 2000);
+  setInterval(loadCtx, 12000); setInterval(() => { loadBot().then(() => { renderBottom(); renderWatch(); }).catch(() => renderStatus()); }, 60000); setInterval(() => loadNews().then(() => { if (S.rtab === 'stream') renderRight(); }), 600000); setInterval(loadRv, 600000); setInterval(() => { if (S.rtab === 'xven') loadXv(); }, 6000);
+  setInterval(() => { renderTop(); renderWatch(); if (S.btab === 'positions') renderBottom(); const c = S.map.get(S.sym); if (c) renderBar(); }, 3000);
+  window.addEventListener('resize', () => { if (S.view === 'heat') renderHeat(); if (S.view === 'depth') drawDepth(); });
+  if (new URLSearchParams(location.search).has('debug')) window.__axon = { S, chart, sock };
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target; let el;
+  if ((el = t.closest('[data-pin]'))) { const c = el.dataset.pin; S.pins = S.pins.includes(c) ? S.pins.filter((x) => x !== c) : [...S.pins, c]; savePrefs(); renderWatch(); e.stopPropagation(); return; }
+  if ((el = t.closest('#wl-head [data-k]')) && el.dataset.k) { const k = el.dataset.k; S.sort = { k, d: S.sort.k === k ? -S.sort.d : k === 'coin' ? 1 : -1 }; renderWatch(); return; }
+  if ((el = t.closest('[data-sym]'))) { setSym(el.dataset.sym); return; }
+  if ((el = t.closest('[data-tf]'))) { setTf(el.dataset.tf); return; }
+  if ((el = t.closest('[data-v]'))) { setView(el.dataset.v); return; }
+  if ((el = t.closest('[data-r]'))) { S.rtab = el.dataset.r; savePrefs(); renderRight(); if (S.rtab === 'xven') loadXv(); return; }
+  if ((el = t.closest('[data-b]'))) { S.btab = el.dataset.b; savePrefs(); renderBottom(); return; }
+  if ((el = t.closest('[data-f]'))) { S.filter = el.dataset.f; renderRight(); return; }
+  if ((el = t.closest('[data-t]'))) { chart.setTool(el.dataset.t); return; }
+  if ((el = t.closest('[data-a]'))) { ({ undo: () => chart.doUndo(), redo: () => chart.doRedo(), clear: () => chart.clear() })[el.dataset.a]?.(); return; }
+  if ((el = t.closest('[data-collapse]'))) { toggleHide(el.dataset.collapse); return; }
+  if ((el = t.closest('[data-del-alert]'))) { S.alerts = S.alerts.filter((a) => a.id !== +el.dataset.delAlert); store.set('axon.alerts', S.alerts); chart.setAlerts(S.alerts.filter((a) => a.sym === S.sym)); renderBottom(); return; }
+  if (t.closest('#ind-btn')) { indMenu(t.closest('#ind-btn')); return; }
+  if (t.closest('#log-btn')) { setLog(); return; }
+  if (t.closest('#fit-btn')) { chart.chart.timeScale().fitContent(); return; }
+  if (t.closest('#fs-btn')) { chart.fullscreen(); return; }
+  if (t.closest('#cmp-btn')) { if (S.cmp) { S.cmp = null; loadCompare(); renderBar(); } else palOpen(), ($('#pal-in').value = 'CMP '), palRender(); return; }
+  if ((el = t.closest('.pal-i'))) { palRun(+el.dataset.i); return; }
+  if (t.id === 'palette') palClose();
+});
+document.addEventListener('change', (e) => { if (e.target.id === 'type-sel') setType(e.target.value); });
+document.addEventListener('input', (e) => { if (e.target.id === 'wl-search') { S.q = e.target.value; renderWatch(); } if (e.target.id === 'pal-in') { palSel = 0; palRender(); } });
+document.addEventListener('keydown', (e) => {
+  const inField = e.target.closest?.('input,textarea,select');
+  if (e.target.id === 'pal-in') { if (e.key === 'Escape') palClose(); else if (e.key === 'ArrowDown') { palSel = Math.min(palSel + 1, (palRender.items?.length || 1) - 1); palRender(); e.preventDefault(); } else if (e.key === 'ArrowUp') { palSel = Math.max(0, palSel - 1); palRender(); e.preventDefault(); } else if (e.key === 'Enter') palRun(palSel); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palOpen(); return; }
+  if (e.key === 'Escape') { $('#help').hidden = true; return; }
+  if (inField) return;
+  if (e.key === '/') { e.preventDefault(); palOpen(); return; } if (e.key === '?') { showHelp(); return; }
+  if (e.altKey) { const k = e.key.toLowerCase(); if (k === 'w') toggleHide('left'); else if (k === 'i') toggleHide('right'); else if (k === 'e') toggleHide('bottom'); else if ('1234'.includes(k) && k) setView(VIEWS[+k - 1][0]); else return; e.preventDefault(); }
+});
+
+splitter('#split-left', 'x', 'lw', 200, 560, false); splitter('#split-right', 'x', 'rw', 240, 620, true); splitter('#split-bottom', 'y', 'bh', 90, 520, true);
+boot();
