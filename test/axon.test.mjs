@@ -206,3 +206,28 @@ test('Stratégies : cassure (volume requis, filtres), retour à la moyenne, cont
   const all = evaluateAll(mkC(flat(20)), ctxOk(100)); assert.equal(all.length, STRATS.length); assert.ok(all.every((x) => x.none && /insuffisant/.test(x.none))); assert.equal(new Set(STRATS.map((s) => s.id)).size, STRATS.length);
   assert.ok(evaluateAll(null, ctxOk(100)).every((x) => x.none), 'données nulles : aucune exception');
 });
+
+import { backtest, consensus, makeBtcFilter, maxDrawdownPct, evaluateWithConsensus, STRATS_ALL, BT_IDS } from '../public/axon/lib/agent.js';
+const wave = (n, seed = 1) => { let x = 100, r = seed; const out = []; for (let i = 0; i < n; i++) { r = (r * 1103515245 + 12345) % 2147483648; const d = ((r / 2147483648) - 0.5) * 2.2 + Math.sin(i / 14) * 0.5, o = x; x = Math.max(5, x + d); out.push({ time: 1_700_000_000 + i * 900, open: o, high: Math.max(o, x) + 0.4, low: Math.min(o, x) - 0.4, close: x, volume: 100 + ((r >> 3) % 150) }); } return out; };
+test('backtest : déterministe, sans regard vers l\'avenir', () => {
+  const c = wave(900); for (const id of BT_IDS) {
+    const a = backtest(c, id), b = backtest(c, id); assert.deepEqual(a.closed.map((t) => t.pnl), b.closed.map((t) => t.pnl), 'déterministe');
+    const cut = backtest(c.slice(0, 600), id); const ref = a.closed.filter((t) => t.exitT < c[598].time * 1000), got = cut.closed.filter((t) => t.exitT < c[598].time * 1000);
+    assert.deepEqual(got.map((t) => [t.entry, t.exit, t.side]), ref.map((t) => [t.entry, t.exit, t.side]), `${id} : les trades passés ne changent pas quand on retire le futur`);
+    for (const t of a.closed) assert.ok(c.some((k) => Math.abs(k.open * (1 + (t.side === 'long' ? 1 : -1) * 1e-4) - t.entry) < 1e-9), 'entrée = ouverture d\'une bougie (+glissement)');
+  }
+});
+test('backtest : frais comptés et statistiques cohérentes', () => {
+  const r = backtest(wave(1500, 7), 'trend'); assert.ok(r.n >= 0); if (r.n) { assert.equal(r.n, r.closed.length); assert.ok(r.maxDdPct >= 0); assert.ok(r.closed.every((t) => t.pnl < t.qty * Math.abs(t.exit - t.entry) + 1e-6)); }
+  assert.equal(backtest(wave(40), 'trend').n, 0);
+});
+test('consensus, filtre BTC, drawdown', () => {
+  const L = (id, st) => ({ id, name: id, side: 'long', entry: 100, stop: 100 - st, target: 100 + 2 * st, why: ['x'] }), N = (id) => ({ id, name: id, none: 'rien' });
+  assert.ok(consensus([L('a', 1), N('b')]).none, '1 seul signal : pas assez');
+  const c = consensus([L('a', 1), L('b', 2), N('c')]); assert.equal(c.side, 'long'); assert.equal(c.stop, 98, 'stop le plus large');
+  assert.ok(consensus([L('a', 1), { ...L('b', 1), side: 'short' }]).none, 'avis opposés');
+  const btc = Array.from({ length: 200 }, (_, i) => ({ time: i * 900, close: i < 150 ? 100 : 94 })), f = makeBtcFilter(btc);
+  assert.ok(f(190 * 900, 'long'), 'BTC −6 % : long bloqué'); assert.equal(f(190 * 900, 'short'), null); assert.equal(f(120 * 900, 'long'), null); assert.equal(f(50 * 900, 'long'), null, 'pas assez d\'historique : pas de blocage');
+  assert.ok(Math.abs(maxDrawdownPct([110, 99, 120, 108], 100) - 10) < 1e-9);
+  assert.equal(evaluateWithConsensus(wave(30), { price: 100 }).length, STRATS_ALL.length);
+});

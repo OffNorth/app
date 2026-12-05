@@ -105,7 +105,7 @@ export class PaperBook {
   close(p, px, reason, now, marks = {}) {
     const dir = p.side === 'long' ? 1 : -1, fill = px * (1 - dir * this.cfg.slipBps / 1e4), gross = dir * (fill - p.entry) * p.qty, feeOut = fill * p.qty * this.cfg.feeRate, net = gross - feeOut - p.feeIn;
     this.s.realized += gross - feeOut; this.s.pos = this.s.pos.filter((x) => x.id !== p.id); this.s.cool[p.coin] = now + this.cfg.cooldownSec * 1000;
-    const rec = { ...p, exit: fill, exitT: now, reason, pnl: net, r: p.riskUsd > 0 ? net / p.riskUsd : null }; this.s.closed.push(rec); if (this.s.closed.length > 300) this.s.closed.shift();
+    const rec = { ...p, exit: fill, exitT: now, reason, pnl: net, r: p.riskUsd > 0 ? net / p.riskUsd : null }; this.s.closed.push(rec); if (this.s.closed.length > 300) this.s.closed.shift(); (this.s.curve ||= []).push({ t: now, eq: this.cfg.equity0 + this.s.realized }); if (this.s.curve.length > 500) this.s.curve.shift();
     this.rollDay(now, marks); this.s.dayPnl += net; if (this.s.dayPnl <= -this.cfg.dailyLossPct * this.s.dayStart && !this.s.halted) this.s.halted = 'daily';
     return rec;
   }
@@ -122,5 +122,50 @@ export class PaperBook {
   }
   flatten(marks, now, reason = 'coupe-circuit') { return [...this.s.pos].filter((p) => marks[p.coin] > 0).map((p) => this.close(p, marks[p.coin], reason, now, marks)); }
   kill() { this.s.halted = 'kill'; }
-  stats() { const c = this.s.closed, w = c.filter((x) => x.pnl > 0); return { n: c.length, wins: w.length, winRate: c.length ? (w.length / c.length) * 100 : null, pnl: c.reduce((t, x) => t + x.pnl, 0), avgR: c.length ? c.reduce((t, x) => t + (x.r || 0), 0) / c.length : null }; }
+  stats() { const c = this.s.closed, w = c.filter((x) => x.pnl > 0), gw = w.reduce((t, x) => t + x.pnl, 0), gl = -c.filter((x) => x.pnl <= 0).reduce((t, x) => t + x.pnl, 0); return { n: c.length, wins: w.length, winRate: c.length ? (w.length / c.length) * 100 : null, pnl: c.reduce((t, x) => t + x.pnl, 0), avgR: c.length ? c.reduce((t, x) => t + (x.r || 0), 0) / c.length : null, pf: gl > 0 ? gw / gl : null, maxDdPct: maxDrawdownPct((this.s.curve || []).map((x) => x.eq), this.cfg.equity0) }; }
+}
+
+/** Plus grand repli (en % du plus haut) d'une série d'équité, départ inclus. */
+export function maxDrawdownPct(eqs, eq0) { let peak = eq0, dd = 0; for (const e of eqs) { if (e > peak) peak = e; dd = Math.max(dd, (peak - e) / peak); } return dd * 100; }
+
+// ---------- stratégie « consensus » : n'entre que si au moins 2 stratégies indépendantes vont dans le même sens et aucune ne va à l'opposé
+export const STRATS_ALL = [...STRATS, { id: 'consensus', name: 'Consensus (≥ 2 d\'accord)' }];
+export function consensus(results, min = 2) {
+  const sig = results.filter((r) => r.side && r.id !== 'consensus'), L = sig.filter((r) => r.side === 'long'), S = sig.filter((r) => r.side === 'short');
+  if (L.length && S.length) return { none: `avis opposés (${L.map((r) => r.name).join(', ')} vs ${S.map((r) => r.name).join(', ')})` };
+  const g = L.length ? L : S; if (g.length < min) return { none: `${g.length} stratégie(s) en signal sur ${min} requises` };
+  const ref = g.reduce((m, r) => (Math.abs(r.entry - r.stop) > Math.abs(m.entry - m.stop) ? r : m)); // stop le plus large = le plus prudent
+  return { side: ref.side, entry: ref.entry, stop: ref.stop, target: ref.target, atr: ref.atr, why: [`consensus ${g.length} stratégies : ${g.map((r) => r.name).join(' + ')}`, ...ref.why] };
+}
+/** evaluateAll + consensus. */
+export function evaluateWithConsensus(candles, ctx, cfg = CFG) { const r = evaluateAll(candles, ctx, cfg); return [...r, { id: 'consensus', name: STRATS_ALL[STRATS_ALL.length - 1].name, ...consensus(r) }]; }
+
+// ---------- filtre de contexte BTC (désactivé par défaut ; n'est utile que si le backtest le confirme)
+/** btc : bougies BTC triées ; renvoie (tSec, side) → raison du blocage ou null. Utilise uniquement les bougies strictement antérieures à t. */
+export function makeBtcFilter(btc, tfSec = 900, thrPct = 3) {
+  const back = Math.round(86400 / tfSec);
+  return (tSec, side) => { let lo = 0, hi = btc.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (btc[m].time + tfSec <= tSec) { k = m; lo = m + 1; } else hi = m - 1; } if (k < back) return null;
+    const ch = (btc[k].close / btc[k - back].close - 1) * 100; if (side === 'long' && ch <= -thrPct) return `BTC ${ch.toFixed(1)} % sur 24 h : pas de long`; if (side === 'short' && ch >= thrPct) return `BTC +${ch.toFixed(1)} % sur 24 h : pas de short`; return null; };
+}
+
+// ---------- backtest : rejoue une stratégie sur des bougies passées, sans regarder l'avenir
+export const BT_IDS = ['trend', 'breakout', 'meanrev', 'consensus']; // financement et liquidations n'ont pas d'historique ici → non testables honnêtement
+/** Signal à la barre j : bougies fermées avant j + une bougie « en formation » réduite à son ouverture (rien du futur). Entrée à l'ouverture de j. Chemin intra-barre pessimiste : le côté défavorable d'abord. */
+export function backtest(candles, id, { cfg = CFG, filter = null, win = 130 } = {}) {
+  const book = new PaperBook(cfg), n = candles.length; if (n < 80) return { id, n: 0, closed: [], curve: [], maxDdPct: 0, note: 'historique insuffisant' };
+  const tf = (candles[1].time - candles[0].time) * 1000, base = STRATS.filter((s) => BT_IDS.includes(s.id)), COIN = 'BT', marks = {};
+  const sigOf = (cs, ctx) => { if (id === 'consensus') return consensus(base.map((s) => ({ id: s.id, name: s.name, ...s.fn(cs, ctx, cfg) }))); return STRATS.find((s) => s.id === id).fn(cs, ctx, cfg); };
+  for (let j = 60; j < n; j++) {
+    const cj = candles[j], now = cj.time * 1000;
+    const forming = { time: cj.time, open: cj.open, high: cj.open, low: cj.open, close: cj.open, volume: 0 };
+    marks[COIN] = cj.open;
+    if (book.canOpen(COIN, now, marks).ok) {
+      const r = sigOf([...candles.slice(Math.max(0, j - win), j), forming], { price: cj.open });
+      if (r.side && !(filter && filter(cj.time, r.side))) book.open({ coin: COIN, side: r.side, entry: r.entry, stop: r.stop, target: r.target, now, why: r.why, strat: id }, marks);
+    }
+    const long = book.s.pos[0]?.side === 'long', path = long ? [cj.open, cj.low, cj.high, cj.close] : [cj.open, cj.high, cj.low, cj.close];
+    path.forEach((m, k) => { marks[COIN] = m; book.onTick(marks, now + (k * tf) / 3); });
+  }
+  marks[COIN] = candles[n - 1].close; book.flatten(marks, candles[n - 1].time * 1000 + tf, 'fin des données');
+  const st = book.stats(); return { id, ...st, closed: book.s.closed, curve: book.s.curve || [] };
 }
