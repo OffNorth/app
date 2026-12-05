@@ -14,9 +14,9 @@
 | OKX liquidation conversion (contracts × ctVal × bankruptcy px), dedupe, windows + partial-coverage flag, cascades | unit tests | pass |
 | Flow delta/CVD/big trades, no invented bins; OKX socket replay | unit tests | pass |
 | LIQ + FLOW tabs, chart markers on real OKX/Hyperliquid data | browser run, no console errors | pass |
-| Spider agent: signal rules, filters, sizing, fees/slippage, stop/target, caps, daily pause, cooldown, kill | unit tests (4) | pass |
-| Spider in browser: patrol, chart follow, paper entry with reasons, kill & flatten | browser run, real data | pass |
-| Spider profitability | not evaluated — paper result proves nothing | open |
+| Clawd agent: signal rules, filters, sizing, fees/slippage, stop/target, caps, daily pause, cooldown, kill | unit tests (4) | pass |
+| Clawd in browser: patrol, chart follow, paper entry with reasons, kill & flatten | browser run, real data | pass |
+| Clawd profitability | not evaluated — paper result proves nothing | open |
 | On-chain parsers (stablecoin like-for-like change, BTC, ETH, signals) | unit tests (2) | pass |
 | CHAIN tab + top-bar STBL 7D on real DefiLlama / mempool.space / Ethereum RPC | browser run, no console errors | pass |
 | Whale / labeled-address tracking | no reliable free source | blocked |

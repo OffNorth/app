@@ -99,8 +99,12 @@ table { border-collapse: collapse; width: 100%; font-size: 11px; } th, td { padd
 .tg.chain { color: #5ec8c8; border-color: #1f5a5a; }
 .kv td { white-space: normal; } .kv td.r { text-align: right; }
 
-/* araignée : se déplace uniquement vers ce que l'agent examine réellement (watchlist, graphique, positions) */
-#web { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 44; } #web line { stroke: rgba(245, 166, 35, .45); stroke-width: 1; stroke-dasharray: 3 3; transition: opacity 3s ease-out; }
-#spider { position: fixed; left: 0; top: 0; z-index: 45; width: 38px; height: 38px; cursor: pointer; transform: translate(-100px, -100px); transition: transform 1.2s cubic-bezier(.45, .05, .25, 1), opacity .4s; opacity: .45; filter: drop-shadow(0 0 4px rgba(245, 166, 35, .5)); } #spider.awake { opacity: 1; } #spider svg { display: block; }
-#spider.walk .legs.l path { animation: legl .22s infinite alternate; transform-origin: 0 2px; } #spider.walk .legs.r path { animation: legr .22s infinite alternate-reverse; transform-origin: 0 2px; } @keyframes legl { to { transform: rotate(14deg); } } @keyframes legr { to { transform: rotate(-14deg); } }
-.wl-row.spider { background: rgba(245, 166, 35, .12); box-shadow: inset 0 0 0 1px var(--amb); }
+/* Clawd : se déplace uniquement vers ce que l'agent examine réellement (watchlist, graphique, positions) */
+#web { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 44; } #web line { stroke: rgba(217, 119, 87, .5); stroke-width: 1; stroke-dasharray: 2 4; transition: opacity 3s ease-out; }
+#spider { position: fixed; left: 0; top: 0; z-index: 45; width: 44px; height: 33px; cursor: pointer; transform: translate(-100px, -100px); transition: transform 1.2s cubic-bezier(.45, .05, .25, 1), opacity .4s; opacity: .55; filter: drop-shadow(0 0 5px rgba(217, 119, 87, .55)); } #spider.awake { opacity: 1; } #spider svg { display: block; overflow: visible; }
+#spider .eye { transform-box: fill-box; transform-origin: center; } #spider:not(.awake) .eye { transform: scaleY(.15); } #spider.awake .eye { animation: blink 4.2s infinite; } @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+#spider.walk .bodyg { animation: bob .25s infinite alternate; } @keyframes bob { to { transform: translateY(-.7px); } }
+#spider.walk .leg.a { animation: stepa .25s infinite alternate; } #spider.walk .leg.b { animation: stepa .25s infinite alternate-reverse; } @keyframes stepa { to { transform: translateY(-1.2px); } }
+#spider.walk .arm.l { transform-box: fill-box; transform-origin: right center; animation: swing .25s infinite alternate; } #spider.walk .arm.r { transform-box: fill-box; transform-origin: left center; animation: swing .25s infinite alternate-reverse; } @keyframes swing { to { transform: rotate(-25deg); } }
+#spider.awake:not(.walk) .arm.r { transform-box: fill-box; transform-origin: left center; animation: wave 1.6s infinite; } @keyframes wave { 0%, 60%, 100% { transform: rotate(0); } 70% { transform: rotate(-35deg); } 80% { transform: rotate(10deg); } 90% { transform: rotate(-35deg); } }
+.wl-row.spider { background: rgba(217, 119, 87, .13); box-shadow: inset 0 0 0 1px #D97757; }
