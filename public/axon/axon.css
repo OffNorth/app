@@ -114,3 +114,5 @@ table { border-collapse: collapse; width: 100%; font-size: 11px; } th, td { padd
 #spider.happy .bodyg { animation: hop .45s infinite alternate; } @keyframes hop { to { transform: translateY(-3px); } } #spider.happy .arm.l, #spider.happy .arm.r { transform-box: fill-box; transform-origin: center; animation: cheer .45s infinite alternate; } @keyframes cheer { to { transform: translateY(-1.5px) rotate(-18deg); } } #spider.happy { filter: drop-shadow(0 0 7px rgba(80, 220, 120, .8)); }
 #spider.sad { filter: grayscale(.7) drop-shadow(0 0 4px rgba(255, 80, 80, .6)); } #spider.sad .bodyg { transform: translateY(1px); } #spider.sad .eye { transform: scaleY(.45); animation: none; }
 .spark { vertical-align: middle; } table.bt tr.sub td { color: var(--mut); } table.bt th, table.board th { white-space: nowrap; } .ag-top button:disabled { opacity: .5; cursor: wait; }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .wl-row.sel .mut { color: #b5bfca; } #wl-body:focus-visible { outline: 1px solid var(--amb); outline-offset: -1px; }

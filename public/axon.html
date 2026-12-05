@@ -21,16 +21,16 @@
 
   <div id="app" data-m="chart" aria-label="AXON terminal">
     <header id="clocks" aria-label="World clocks"></header>
-    <div id="topbar" aria-label="Market bar"></div>
+    <div id="topbar" role="region" aria-label="Indicateurs de marché" aria-label="Market bar"></div>
 
     <aside id="left" class="panel" aria-label="Watchlist">
       <div class="ph"><b>WATCHLIST</b><span class="sub" id="wl-count"></span><span class="sp"></span><input id="wl-search" type="search" placeholder="Search…" autocomplete="off" spellcheck="false" aria-label="Search symbols"><button type="button" class="ib" data-collapse="left" title="Collapse (Alt+W)">«</button></div>
       <div class="wl-head" id="wl-head"></div>
-      <div class="wl-body" id="wl-body"></div>
+      <div class="wl-body" id="wl-body" tabindex="0" role="region" aria-label="Liste des marchés (flèches pour défiler)"></div>
     </aside>
     <div class="split v" id="split-left" role="separator" aria-orientation="vertical" aria-label="Resize watchlist"></div>
 
-    <main class="ax-center" id="center">
+    <main class="ax-center" id="center"><h1 class="sr">AXON — terminal crypto, papier uniquement</h1>
       <div class="tabs views" id="views" role="tablist"></div>
       <div class="chart-bar" id="chart-bar"></div>
       <div class="chart-wrap" id="chart-wrap">
@@ -63,10 +63,10 @@
 
   <div id="palette" hidden role="dialog" aria-label="Command palette"><div class="pal-box"><input id="pal-in" type="text" placeholder="Symbol or command (CHART BTC, TF 5m, TYPE line, LOG, FS, ALERT 43000, SAVE name, LOAD name, HELP)…" autocomplete="off" spellcheck="false"><div id="pal-list"></div></div></div>
   <div id="help" hidden role="dialog" aria-label="Help"></div>
-  <svg id="web" aria-hidden="true"></svg>
-  <div id="bubble" role="status" aria-live="polite"></div>
-<div id="spider" aria-hidden="true" title="Clawd (agent papier) — clic : ouvrir AGENTS"><svg viewBox="0 0 16 12" width="44" height="33" shape-rendering="crispEdges"><g class="legs"><rect class="leg a" x="3" y="8" width="1.6" height="3" fill="#C4623F"/><rect class="leg b" x="5.4" y="8" width="1.6" height="3" fill="#C4623F"/><rect class="leg b" x="9" y="8" width="1.6" height="3" fill="#C4623F"/><rect class="leg a" x="11.4" y="8" width="1.6" height="3" fill="#C4623F"/></g><g class="bodyg"><rect class="arm l" x="0" y="4" width="2" height="2" fill="#D97757"/><rect class="arm r" x="14" y="4" width="2" height="2" fill="#D97757"/><rect x="2" y="1.5" width="12" height="6.8" fill="#D97757"/><rect class="eye" x="4.4" y="3.6" width="1.4" height="2.2" fill="#1a1a1a"/><rect class="eye" x="10.2" y="3.6" width="1.4" height="2.2" fill="#1a1a1a"/></g></svg></div>
-  <div id="toast" aria-live="polite"></div>
+  <svg id="web" aria-hidden="true" aria-hidden="true"></svg>
+  <div id="bubble" role="region" aria-label="Clawd" aria-live="polite"></div>
+<div id="spider" aria-hidden="true" aria-hidden="true" title="Clawd (agent papier) — clic : ouvrir AGENTS"><svg viewBox="0 0 16 12" width="44" height="33" shape-rendering="crispEdges"><g class="legs"><rect class="leg a" x="3" y="8" width="1.6" height="3" fill="#C4623F"/><rect class="leg b" x="5.4" y="8" width="1.6" height="3" fill="#C4623F"/><rect class="leg b" x="9" y="8" width="1.6" height="3" fill="#C4623F"/><rect class="leg a" x="11.4" y="8" width="1.6" height="3" fill="#C4623F"/></g><g class="bodyg"><rect class="arm l" x="0" y="4" width="2" height="2" fill="#D97757"/><rect class="arm r" x="14" y="4" width="2" height="2" fill="#D97757"/><rect x="2" y="1.5" width="12" height="6.8" fill="#D97757"/><rect class="eye" x="4.4" y="3.6" width="1.4" height="2.2" fill="#1a1a1a"/><rect class="eye" x="10.2" y="3.6" width="1.4" height="2.2" fill="#1a1a1a"/></g></svg></div>
+  <div id="toast" role="region" aria-label="Notifications" aria-live="polite"></div>
 
   <script src="/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
   <script type="module" src="/axon/main.js"></script>

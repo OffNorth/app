@@ -231,3 +231,17 @@ test('consensus, filtre BTC, drawdown', () => {
   assert.ok(Math.abs(maxDrawdownPct([110, 99, 120, 108], 100) - 10) < 1e-9);
   assert.equal(evaluateWithConsensus(wave(30), { price: 100 }).length, STRATS_ALL.length);
 });
+
+import { STRATS_LIVE, evaluateLive } from '../public/axon/lib/agent.js';
+import * as SRV from '../supabase/functions/axon-agent/agent.js';
+test('agent live : 5 stratégies de tendance actives, les 15 min sont retirées', () => {
+  assert.deepEqual(STRATS_LIVE.map((s) => s.id), ['mom30', 'ema200', 'donchian', 'supertrend', 'ema2050d']);
+  assert.equal(evaluateLive({ price: 100, byTf: {} }).length, 5); assert.ok(evaluateLive({ price: 100 }).every((r) => r.none));
+});
+test('copie serveur identique à la page (mêmes signaux et sorties sur mêmes bougies)', () => {
+  const mk = (n, seed, tf) => { let x = 100, r = seed; const o = []; for (let i = 0; i < n; i++) { r = (r * 1103515245 + 12345) % 2147483648; const d = ((r / 2147483648) - 0.46) * 2.4 + Math.sin(i / 30) * 0.6, op = x; x = Math.max(5, x + d); o.push({ time: 1_700_000_000 + i * tf, open: op, high: Math.max(op, x) + 0.5, low: Math.min(op, x) - 0.5, close: x, volume: 100 + (r % 90) }); } return o; };
+  let compared = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]) for (const s of STRATS_LIVE) { const cs = mk(s.tf === '1d' ? 160 : 420, seed, s.tf === '1d' ? 86400 : 14400), t = SRV.STRATS.find((x) => x.id === s.id); assert.ok(t, s.id);
+    for (let k = 90; k <= cs.length; k += 7) { const w = cs.slice(0, k), px = w[w.length - 1].open, a = JSON.stringify(s.fn(w, { price: px })), b = JSON.stringify(t.fn(w, { price: px })); assert.equal(a, b, `${s.id} @${k}`); for (const side of ['long', 'short']) assert.equal(s.exit(w, side), t.exit(w, side)); compared++; } }
+  assert.ok(compared > 100);
+});

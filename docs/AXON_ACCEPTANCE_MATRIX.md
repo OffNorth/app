@@ -21,5 +21,13 @@
 | CHAIN tab + top-bar STBL 7D on real DefiLlama / mempool.space / Ethereum RPC | browser run, no console errors | pass |
 | Whale / labeled-address tracking | no reliable free source | blocked |
 | Mobile layout (390 px: single column + bottom nav, no horizontal overflow, symbol pick returns to chart) | browser run, touch emulation | pass |
-| Accessibility audit (screen reader, full keyboard on watchlist), load test | not done | open |
+| Accessibility: axe-core audit (contrast, names, landmarks, h1, scrollable region) | axe run on 2 tabs: 5 findings fixed, 1 moderate best-practice (`region` on the app grid wrapper) remains; real screen-reader test not done | partial |
+| Keyboard: watchlist as listbox (↑ ↓ Home End Enter), focus kept across re-renders | browser run (↓ + Enter selects ETH) | pass |
+| Load: 179 rows, live WS + Clawd, 60 s | heap 17 Mo stable, 106 ms long tasks / 60 s, 2.5 k DOM nodes | pass |
 | Options, footprint, forecasts, real-money execution | not implemented | open |
+| Multi-strategy paper agent: 5 trend strategies (4 h / 1 d), separate books, leaderboard, equity curves | unit tests + browser run | pass |
+| Backtest engine: no look-ahead, stop filled at stop price, deterministic | unit tests (3) + browser run on real candles | pass |
+| Strategy research: 141 combos, 3 chronological thirds, bootstrap CI | scripts (not shipped); results in AXON_RISK_POLICY.md | done |
+| 24/7 server paper agent (Supabase edge function + pg_cron, table axon_paper) | live call + cron ticks observed; server/page strategy equality test | pass |
+| Server profitability | needs weeks of trades | open |
+| Real-money execution | not built, by policy | open |

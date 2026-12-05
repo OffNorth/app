@@ -127,8 +127,8 @@ export function sigEma2050(candles, ctx) {
 }
 export const exitEma2050 = (candles, side) => { const c = closedOf(candles); if (c.length < 70) return null; const cl = c.map((x) => x.close), e20 = last(ema(cl, 20)), e50 = last(ema(cl, 50)); return side === 'long' ? e20 < e50 && 'EMA20 repassée sous l\'EMA50' : e20 > e50 && 'EMA20 repassée au-dessus de l\'EMA50'; };
 export const STRATS = [
-  { id: 'trend', name: 'Tendance + repli', fn: sigTrend }, { id: 'breakout', name: 'Cassure + volume', fn: sigBreakout },
-  { id: 'meanrev', name: 'Retour à la moyenne', fn: sigMeanRev }, { id: 'funding', name: 'Contrarien financement', fn: sigFunding }, { id: 'liqrev', name: 'Rebond après cascade', fn: sigLiqRev },
+  { legacy: true, id: 'trend', name: 'Tendance + repli', fn: sigTrend }, { legacy: true, id: 'breakout', name: 'Cassure + volume', fn: sigBreakout },
+  { legacy: true, id: 'meanrev', name: 'Retour à la moyenne', fn: sigMeanRev }, { legacy: true, id: 'funding', name: 'Contrarien financement', fn: sigFunding }, { legacy: true, id: 'liqrev', name: 'Rebond après cascade', fn: sigLiqRev },
   { id: 'mom30', name: 'Momentum 30 j (4 h)', fn: sigMomentum, tf: '4h', exit: exitMomentum, cfg: CFG_TREND }, { id: 'ema200', name: 'Tendance EMA 50/200 (4 h)', fn: sigEma200, tf: '4h', exit: exitEma200, cfg: CFG_TREND },
   { id: 'donchian', name: 'Donchian 40 j (4 h)', fn: sigDonchian, tf: '4h', exit: exitDonchian, cfg: CFG_TREND }, { id: 'supertrend', name: 'Supertrend (1 j)', fn: sigSupertrend, tf: '1d', exit: exitSupertrend, cfg: CFG_TREND, win: 150 }, { id: 'ema2050d', name: 'EMA 20/50 (1 j)', fn: sigEma2050, tf: '1d', exit: exitEma2050, cfg: CFG_TREND, win: 150 },
 ];
@@ -186,6 +186,9 @@ export function maxDrawdownPct(eqs, eq0) { let peak = eq0, dd = 0; for (const e 
 
 // ---------- stratégie « consensus » : n'entre que si au moins 2 stratégies indépendantes vont dans le même sens et aucune ne va à l'opposé
 export const STRATS_ALL = [...STRATS, { id: 'consensus', name: 'Consensus (≥ 2 d\'accord)' }];
+/** Stratégies actives en direct : les 5 familles 15 min d'origine sont retirées (aucun avantage au backtest), conservées seulement comme référence de backtest. */
+export const STRATS_LIVE = STRATS.filter((s) => !s.legacy);
+export function evaluateLive(ctx, cfg = CFG) { return STRATS_LIVE.map((s) => { try { return { id: s.id, name: s.name, ...s.fn(ctx.byTf?.[s.tf], ctx, cfg) }; } catch (e) { return { id: s.id, name: s.name, none: `erreur : ${e.message}` }; } }); }
 export const exitCheck = (id, candles, side) => STRATS.find((s) => s.id === id)?.exit?.(candles, side) || null;
 export function consensus(results, min = 2) {
   const sig = results.filter((r) => r.side && ['trend', 'breakout', 'meanrev', 'funding', 'liqrev'].includes(r.id)), L = sig.filter((r) => r.side === 'long'), S = sig.filter((r) => r.side === 'short');
