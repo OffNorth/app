@@ -205,7 +205,7 @@ function renderWatch() {
   rows = rows.sort((a, b) => ((S.pins.includes(b.coin) ? 1 : 0) - (S.pins.includes(a.coin) ? 1 : 0)) || (k === 'coin' ? a.coin.localeCompare(b.coin) * d : ((a[k] ?? -Infinity) - (b[k] ?? -Infinity)) * d)).slice(0, 400);
   const mx = Math.max(1, ...S.ctxs.map((c) => c.volUsd)), sig = new Map(S.scan.map((s) => [s.coin, s.severity])), bot = new Map(llmOpen().map((p) => [String(p.market).toUpperCase(), p.side]));
   $('#wl-count').textContent = `${rows.length}/${S.ctxs.length} perps`;
-  $('#wl-body').innerHTML = rows.map((c) => `<div class="wl-row ${c.coin === S.sym ? 'sel' : ''}" data-sym="${esc(c.coin)}"><span class="pin ${S.pins.includes(c.coin) ? 'on' : ''}" data-pin="${esc(c.coin)}">★</span><span class="sym">${esc(c.coin)}${bot.has(c.coin) ? `<span class="${bot.get(c.coin) === 'long' ? 'up' : 'down'}" title="Bot LLM paper position (${bot.get(c.coin)})"> ${bot.get(c.coin) === 'long' ? '▲' : '▼'}</span>` : ''}</span><span class="r mono mut">${usdK(c.oiUsd)}</span><span class="r mono">${fmtPx(markOf(c.coin))}</span><span class="r mono ${cls(c.change24hPct)}">${fmtPct(c.change24hPct, 1)}</span><span class="r mono">${usdK(c.volUsd)}</span><span class="r mono ${c.fundingAnnPct > 40 ? 'up' : c.fundingAnnPct < -15 ? 'down' : 'mut'}">${c.fundingAnnPct.toFixed(0)}%</span><span>${sig.has(c.coin) ? `<span class="ev s${sig.get(c.coin)}" title="Scanner signal"></span>` : ''}</span><i class="vb" style="width:${(c.volUsd / mx * 100).toFixed(1)}%"></i></div>`).join('') || '<div class="empty">Aucun symbole.</div>';
+  $('#wl-body').innerHTML = rows.map((c) => `<div class="wl-row ${c.coin === S.sym ? 'sel' : ''}${A.on && c.coin === A.cur ? ' spider' : ''}" data-sym="${esc(c.coin)}"><span class="pin ${S.pins.includes(c.coin) ? 'on' : ''}" data-pin="${esc(c.coin)}">★</span><span class="sym">${esc(c.coin)}${bot.has(c.coin) ? `<span class="${bot.get(c.coin) === 'long' ? 'up' : 'down'}" title="Bot LLM paper position (${bot.get(c.coin)})"> ${bot.get(c.coin) === 'long' ? '▲' : '▼'}</span>` : ''}</span><span class="r mono mut">${usdK(c.oiUsd)}</span><span class="r mono">${fmtPx(markOf(c.coin))}</span><span class="r mono ${cls(c.change24hPct)}">${fmtPct(c.change24hPct, 1)}</span><span class="r mono">${usdK(c.volUsd)}</span><span class="r mono ${c.fundingAnnPct > 40 ? 'up' : c.fundingAnnPct < -15 ? 'down' : 'mut'}">${c.fundingAnnPct.toFixed(0)}%</span><span>${sig.has(c.coin) ? `<span class="ev s${sig.get(c.coin)}" title="Scanner signal"></span>` : ''}</span><i class="vb" style="width:${(c.volUsd / mx * 100).toFixed(1)}%"></i></div>`).join('') || '<div class="empty">Aucun symbole.</div>';
 }
 
 // ====================================================== vues : NORM / HEAT / DEPTH
@@ -301,6 +301,19 @@ let lastTouch = 0; for (const ev of ['pointerdown', 'keydown']) document.addEven
 const marksObj = () => Object.fromEntries(S.mids);
 const aSave = () => store.set('axon.agent', { follow: A.follow, book: A.book.s, log: A.log.slice(0, 200) });
 function aLog(m, lvl = 'info', coin = null) { A.log.unshift({ t: Date.now(), m, lvl, coin }); if (A.log.length > 200) A.log.length = 200; aSave(); if (S.btab === 'agents') renderBottom(); }
+const SPD = { x: null, y: null, el: null };
+const visible = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? r : null; };
+function spiderRest() { const r = visible($('#center')); const x = r ? r.right - 60 : innerWidth - 60, y = r ? r.bottom - 50 : innerHeight - 80; return spiderMove(x, y, true); }
+function spiderMove(x, y, quiet = false) {
+  const el = SPD.el ||= $('#spider'); if (!el) return Promise.resolve(); x = Math.max(20, Math.min(innerWidth - 20, x)); y = Math.max(20, Math.min(innerHeight - 20, y));
+  const px = SPD.x ?? x, py = SPD.y ?? y, dx = x - px, dy = y - py, dist = Math.hypot(dx, dy), rot = dist > 3 ? (Math.atan2(dy, dx) * 180) / Math.PI + 90 : (SPD.rot || 0), dur = Math.max(0.4, Math.min(1.8, dist / 450));
+  if (!quiet && dist > 30 && SPD.x != null) { const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line'); ln.setAttribute('x1', px); ln.setAttribute('y1', py); ln.setAttribute('x2', x); ln.setAttribute('y2', y); $('#web').appendChild(ln); setTimeout(() => { ln.style.opacity = 0; }, 800); setTimeout(() => ln.remove(), 4200); }
+  SPD.x = x; SPD.y = y; SPD.rot = rot; el.style.transitionDuration = `${dur}s`; el.style.transform = `translate(${x - 19}px, ${y - 19}px) rotate(${rot}deg)`; el.classList.add('walk');
+  return new Promise((res) => setTimeout(() => { el.classList.remove('walk'); res(); }, dist > 3 ? dur * 1000 + 60 : 0));
+}
+/** L'araignée marche jusqu'au centre d'un élément réellement visible ; sinon ne bouge pas. */
+async function spiderTo(el) { const r = visible(el); if (r) await spiderMove(r.left + Math.min(r.width / 2, 60), r.top + r.height / 2); }
+function spiderWake(on) { const el = SPD.el ||= $('#spider'); el?.classList.toggle('awake', on); if (!on) spiderRest(); }
 function patrolList() { const top = [...S.ctxs].filter((c) => c.volUsd >= ACFG.minVolUsd).sort((a, b) => b.volUsd - a.volUsd).slice(0, 12).map((c) => c.coin); for (const m of ['BTC', 'ETH', 'SOL']) if (!top.includes(m) && S.map.has(m)) top.push(m); return top; }
 function agentTick() {
   const now = Date.now(); if (now - A.lastTick < 1000) return; A.lastTick = now; if (!A.book.s.pos.length) return;
@@ -311,22 +324,24 @@ async function spiderStep() {
   if (!A.on || A.busy) return; A.busy = true;
   try {
     const list = patrolList(); if (!list.length) return; A.idx = (A.idx + 1) % list.length; const coin = list[A.idx]; A.cur = coin; A.visited[coin] = Date.now();
+    renderWatch(); const row = $(`.wl-row[data-sym="${CSS.escape(coin)}"]`); row?.scrollIntoView({ block: 'nearest' }); await spiderTo(row);
     if (A.follow && Date.now() - lastTouch > 45000 && coin !== S.sym) setSym(coin);
+    await spiderTo($('#chart'));
     const now = Date.now(), marks = marksObj(), chk = A.book.canOpen(coin, now, marks); if (!chk.ok) { aLog(`${coin} : pas d'entrée — ${chk.why}`, 'info', coin); return; }
     await backfillLiq(coin);
     const candles = await HL.candles(coin, '15m', now - 15 * 60e3 * 130), c = S.map.get(coin), px = markOf(coin); if (!c || !(px > 0)) { aLog(`${coin} : prix indisponible`, 'warn', coin); return; }
     const sig = agentSignal(candles, { price: px, fundingAnnPct: c.fundingAnnPct, liq5m: LIQ.window(300e3, { coin }) });
     if (sig.none) { aLog(`${coin} : ${sig.none}`, 'info', coin); return; }
     const p = A.book.open({ coin, ...sig, now }, marks); if (!p) { aLog(`${coin} : taille nulle, entrée annulée`, 'warn', coin); return; }
-    aLog(`ENTRÉE ${coin} ${p.side.toUpperCase()} @ ${fmtPx(p.entry)} · stop ${fmtPx(p.stop)} · objectif ${fmtPx(p.target)} · risque ${sgnUsd(-p.riskUsd)} · ${sig.why.join(' ; ')}`, 'info', coin); toast(`Agent (papier) : ${p.side} ${coin} @ ${fmtPx(p.entry)}`); aSave();
+    await spiderTo($('#bbody')); aLog(`ENTRÉE ${coin} ${p.side.toUpperCase()} @ ${fmtPx(p.entry)} · stop ${fmtPx(p.stop)} · objectif ${fmtPx(p.target)} · risque ${sgnUsd(-p.riskUsd)} · ${sig.why.join(' ; ')}`, 'info', coin); toast(`Agent (papier) : ${p.side} ${coin} @ ${fmtPx(p.entry)}`); aSave();
   } catch (e) { aLog(`erreur de patrouille : ${e.message || e}`, 'warn'); } finally { A.busy = false; if (S.btab === 'agents') renderBottom(); }
 }
 function agentCtl(act) {
   const now = Date.now();
-  if (act === 'toggle') { if (A.book.s.halted === 'kill') A.book.s.halted = null; A.on = !A.on; aLog(A.on ? `Agent démarré (PAPIER, ${usdK(ACFG.equity0)} fictifs, patrouille toutes les 20 s)` : 'Agent arrêté (les positions ouvertes restent gérées : stop/objectif)'); if (A.on) spiderStep(); }
+  if (act === 'toggle') { if (A.book.s.halted === 'kill') A.book.s.halted = null; A.on = !A.on; spiderWake(A.on); aLog(A.on ? `Agent démarré (PAPIER, ${usdK(ACFG.equity0)} fictifs, patrouille toutes les 12 s)` : 'Agent arrêté (les positions ouvertes restent gérées : stop/objectif)'); if (A.on) spiderStep(); }
   else if (act === 'follow') { A.follow = !A.follow; aSave(); }
-  else if (act === 'kill') { A.on = false; A.book.kill(); const r = A.book.flatten(marksObj(), now); aLog(`COUPE-CIRCUIT : agent arrêté, ${r.length} position(s) fermée(s) au prix de marque`, 'warn'); aSave(); }
-  else if (act === 'reset') { if (!confirm('Remettre l\'agent à zéro (capital fictif, historique, journal) ?')) return; A.on = false; A.book = new PaperBook(ACFG); A.log = []; A.visited = {}; aSave(); }
+  else if (act === 'kill') { A.on = false; spiderWake(false); A.book.kill(); const r = A.book.flatten(marksObj(), now); aLog(`COUPE-CIRCUIT : agent arrêté, ${r.length} position(s) fermée(s) au prix de marque`, 'warn'); aSave(); }
+  else if (act === 'reset') { if (!confirm('Remettre l\'agent à zéro (capital fictif, historique, journal) ?')) return; A.on = false; spiderWake(false); A.book = new PaperBook(ACFG); A.log = []; A.visited = {}; aSave(); }
   renderBottom();
 }
 function renderAgents() {
@@ -443,7 +458,7 @@ async function startApp() {
   if (!S.map.has(S.sym)) S.sym = S.map.has('BTC') ? 'BTC' : S.ctxs[0]?.coin || 'BTC';
   setMobile('chart'); setView('chart'); await loadChart(); subscribeBook(); rebindFlow(); loadRv().then(renderTop); loadXv();
   setInterval(() => { if (liqDirty || S.rtab === 'flow') { if (S.rtab === 'flow' || S.rtab === 'liq') renderRight(); renderTop(); } if (liqDirty) { liqDirty = false; updateMarkers(); } }, 2000);
-  setInterval(spiderStep, 20000); setInterval(() => loadChain().then(() => { if (S.rtab === 'chain') renderRight(); renderTop(); }), 60000);
+  setInterval(spiderStep, 12000); spiderRest(); $('#spider').addEventListener('click', () => { S.btab = 'agents'; savePrefs(); if (S.hide.bottom) toggleHide('bottom'); renderBottom(); }); setInterval(() => loadChain().then(() => { if (S.rtab === 'chain') renderRight(); renderTop(); }), 60000);
   setInterval(renderClocks, 1000); setInterval(tickUtc, 1000); setInterval(renderStatus, 2000);
   setInterval(loadCtx, 12000); setInterval(() => { loadBot().then(() => { renderBottom(); renderWatch(); }).catch(() => renderStatus()); }, 60000); setInterval(() => loadNews().then(() => { if (S.rtab === 'stream') renderRight(); }), 600000); setInterval(loadRv, 600000); setInterval(() => { if (S.rtab === 'xven') loadXv(); }, 6000);
   setInterval(() => { renderTop(); renderWatch(); if (S.btab === 'positions' || S.btab === 'agents') renderBottom(); const c = S.map.get(S.sym); if (c) renderBar(); }, 3000);
