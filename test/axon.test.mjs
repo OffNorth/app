@@ -172,3 +172,17 @@ test('PaperBook : frais et glissement dégradent le résultat ; blocages (max po
   const f = b.flatten({ B: 9, C: 9, D: 9 }, now + 5000); assert.equal(f.length, 3); assert.equal(b.s.halted, 'daily', 'pertes cumulées > 2 % : pause journalière'); assert.match(b.canOpen('Z', now + 6000, {}).why, /journalière/);
   const nextDay = now + 26 * 3600e3; assert.equal(b.canOpen('Z', nextDay, {}).ok, true, 'reprise le jour suivant'); b.kill(); assert.match(b.canOpen('Z', nextDay, {}).why, /coupe-circuit/);
 });
+
+import { parseStables, parseBtc, parseEth, chainSignals } from '../public/axon/lib/chain.js';
+test('On-chain : stablecoins — total, variations, jetons non-USD écartés, période manquante = variation inconnue', () => {
+  const mk = (symbol, now, d1, d7, d30, pegType = 'peggedUSD') => ({ symbol, name: symbol, pegType, circulating: { peggedUSD: now }, circulatingPrevDay: { peggedUSD: d1 }, circulatingPrevWeek: { peggedUSD: d7 }, circulatingPrevMonth: { peggedUSD: d30 } });
+  const s = parseStables({ peggedAssets: [mk('USDT', 100, 101, 102, 110), mk('USDC', 50, 50, 49, 40), mk('EURC', 999, 1, 1, 1, 'peggedEUR')] });
+  near(s.total, 150, 1e-9); near(s.chg1d, (150 / 151 - 1) * 100, 1e-9); near(s.chg30d, (150 / 150 - 1) * 100, 1e-9); assert.equal(s.top.length, 2, 'EUR écarté');
+  assert.equal(parseStables({ peggedAssets: [mk('X', 10, 0, 0, 0)] }).chg1d, null, 'période absente : variation inconnue, pas 0'); const part = parseStables({ peggedAssets: [mk('A', 100, 100, 100, 100), mk('B', 5, 0, 0, 0)] }); near(part.chg1d, 0, 1e-9); assert.equal(part.total, 105);  assert.equal(parseStables({ peggedAssets: [mk('A', 100, 100, 100, 100), mk('B', 50, 0, 0, 0)] }).chg1d, null, 'couverture < 90 %'); assert.equal(parseStables({ peggedAssets: [] }), null); assert.equal(parseStables(null), null);
+});
+test('On-chain : Bitcoin et Ethereum — analyse, données invalides refusées, signaux observés', () => {
+  const b = parseBtc({ fees: { fastestFee: 60, hourFee: 30, economyFee: 5 }, mempool: { count: 1000, vsize: 5e6 }, blocks: [{ height: 10, timestamp: 100, tx_count: 3000 }], diff: { progressPercent: 50, difficultyChange: -2, estimatedRetargetDate: 5 }, hash: { currentHashrate: 9e20 } });
+  assert.equal(b.fees.fast, 60); assert.equal(b.mempoolMB, 5); assert.equal(b.blockTime, 100000); near(b.hashEh, 900, 1e-9); assert.equal(parseBtc({ fees: {}, blocks: [] }), null);
+  const e = parseEth({ number: '0x10', timestamp: '0x64', baseFeePerGas: '0x3b9aca00', gasUsed: '0x32', gasLimit: '0x64', transactions: [1, 2, 3] }); assert.equal(e.height, 16); near(e.baseGwei, 1, 1e-9); assert.equal(e.tx, 3); near(e.gasUsedPct, 50, 1e-9); assert.equal(parseEth({}), null);
+  const sig = chainSignals({ stables: { chg1d: -0.8, chg7d: 0.1 }, btc: b }, 5); assert.deepEqual(sig.map((x) => x.id), ['stable-out', 'btc-fee']); assert.equal(chainSignals({ stables: { chg1d: 0.1, chg7d: 0.2 }, btc: { fees: { fast: 5 } } }).length, 0);
+});

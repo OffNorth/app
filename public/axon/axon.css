@@ -96,3 +96,5 @@ table { border-collapse: collapse; width: 100%; font-size: 11px; } th, td { padd
 .web { display: flex; align-items: center; flex-wrap: wrap; gap: 0; padding: 4px 8px; } .node { font: 600 10px var(--mono); border: 1px solid var(--line2); padding: 1px 5px; color: var(--mut); cursor: pointer; border-radius: 9px; } .node.vis { color: var(--txt); border-color: #3a4a5c; } .node.cur { color: #000; background: var(--amb); border-color: var(--amb); animation: pulse 1.2s infinite; } .thread { width: 10px; height: 1px; background: var(--line2); display: inline-block; }
 @keyframes pulse { 50% { opacity: .55; } }
 .ag-log { border-top: 1px solid var(--line); max-height: 180px; overflow: auto; } .ag-l { display: grid; grid-template-columns: 62px 1fr; gap: 6px; padding: 1px 8px; font-size: 11px; } .ag-l.warn { color: var(--amb); }
+.tg.chain { color: #5ec8c8; border-color: #1f5a5a; }
+.kv td { white-space: normal; } .kv td.r { text-align: right; }
