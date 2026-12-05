@@ -307,10 +307,10 @@ const visible = (el) => { if (!el) return null; const r = el.getBoundingClientRe
 function spiderRest() { const r = visible($('#center')); const x = r ? r.right - 60 : innerWidth - 60, y = r ? r.bottom - 50 : innerHeight - 80; return spiderMove(x, y, true); }
 function spiderMove(x, y, quiet = false) {
   const el = SPD.el ||= $('#spider'); if (!el) return Promise.resolve(); x = Math.max(20, Math.min(innerWidth - 20, x)); y = Math.max(20, Math.min(innerHeight - 20, y));
-  const px = SPD.x ?? x, py = SPD.y ?? y, dx = x - px, dy = y - py, dist = Math.hypot(dx, dy), dir = Math.abs(dx) > 6 ? (dx < 0 ? -1 : 1) : (SPD.dir || 1), dur = Math.max(0.4, Math.min(1.8, dist / 450));
+  const px = SPD.x ?? x, py = SPD.y ?? y, dx = x - px, dy = y - py, dist = Math.hypot(dx, dy), dir = Math.abs(dx) > 6 ? (dx < 0 ? -1 : 1) : (SPD.dir || 1), dur = Math.max(1.2, Math.min(5.5, dist / 140));
   if (!quiet && dist > 30 && SPD.x != null) { const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line'); ln.setAttribute('x1', px); ln.setAttribute('y1', py); ln.setAttribute('x2', x); ln.setAttribute('y2', y); $('#web').appendChild(ln); setTimeout(() => { ln.style.opacity = 0; }, 800); setTimeout(() => ln.remove(), 4200); }
   SPD.x = x; SPD.y = y; SPD.dir = dir; el.style.transitionDuration = `${dur}s`; el.style.transform = `translate(${x - 22}px, ${y - 16}px) scaleX(${dir})`; el.classList.add('walk');
-  return new Promise((res) => setTimeout(() => { el.classList.remove('walk'); res(); }, dist > 3 ? dur * 1000 + 60 : 0));
+  return new Promise((res) => setTimeout(() => { el.classList.remove('walk'); setTimeout(res, quiet ? 0 : 1200); }, dist > 3 ? dur * 1000 + 60 : 0));
 }
 /** Clawd marche jusqu'au centre d'un élément réellement visible ; sinon ne bouge pas. */
 async function spiderTo(el) { const r = visible(el); if (r) await spiderMove(r.left + Math.min(r.width / 2, 60), r.top + r.height / 2); }
@@ -325,6 +325,18 @@ function agentTick() {
     if (closed.length && book.s.halted === 'daily') aLog(`[${name}] perte journalière maximale atteinte : plus d'entrée pour cette stratégie aujourd'hui (UTC).`, 'warn');
   }
   if (any) aSave();
+}
+/** Détours d'exploration : Clawd marche jusqu'à un autre graphique / panneau et en rapporte une donnée réelle (source citée). Rotation fixe, rien d'inventé. */
+async function scout(k, coin) {
+  const mine = A.follow && Date.now() - lastTouch > 45000, rep = (m) => aLog(`EXPLORATION ${m}`, 'info');
+  const goTab = async (r) => { if (mine && S.rtab !== r) { S.rtab = r; renderRight(); } await spiderTo($('#rbody')); };
+  try {
+    if (k === 0) { const ref = coin === 'BTC' ? 'ETH' : 'BTC'; await spiderTo($('#chart')); const cs = await HL.candles(ref, '1h', Date.now() - 3600e3 * 30), n = cs.length; if (n < 25) return rep(`${ref} 1 h : pas assez de bougies`); const ch = (cs[n - 1].close / cs[n - 25].close - 1) * 100; rep(`graphique ${ref} 1 h (Hyperliquid) : ${fmtPct(ch)} sur 24 h — référence de marché pour juger ${coin}`); }
+    else if (k === 1) { await goTab('flow'); const w = FLOW.hl.windows([300])[0]; rep(w.n ? `flux ${FLOW.coin} (Hyperliquid, depuis l'ouverture de la page) : acheteurs ${w.buyPct == null ? 'n/a' : w.buyPct.toFixed(0) + ' %'} sur 5 min, ${w.n} trades${w.complete ? '' : ' *(fenêtre incomplète)'}` : `flux ${FLOW.coin} : aucun trade reçu pour l'instant`); }
+    else if (k === 2) { await goTab('liq'); const t = ['BTC', 'ETH', 'SOL'].map((c) => ({ c, w: LIQ.window(3600e3, { coin: c }) })); rep(`liquidations OKX 1 h : ${t.map((x) => `${x.c} ${usdK(x.w.total)}${x.w.complete ? '' : '*'}`).join(' · ')} (une seule plateforme ; * = historique partiel)`); }
+    else if (k === 3) { await goTab('chain'); const C = S.chain; rep(`on-chain : stablecoins ${C.stables?.chg1d != null ? fmtPct(C.stables.chg1d) + ' / 24 h' : 'n/a'} (DefiLlama) · frais BTC rapides ${C.btc?.fees?.fast ?? 'n/a'} sat/vB (mempool.space)`); }
+    else { if (mine && S.view !== 'heat') setView('heat'); await spiderTo($('#heat')); const f = [...S.ctxs].filter((c) => c.volUsd >= ACFG.minVolUsd && c.fundingAnnPct != null).sort((a, b) => b.fundingAnnPct - a.fundingAnnPct), h = f[0], l = f[f.length - 1]; rep(h ? `carte du marché : financement le plus élevé ${h.coin} ${fmtPct(h.fundingAnnPct)}/an, le plus bas ${l.coin} ${fmtPct(l.fundingAnnPct)}/an (Hyperliquid)` : 'carte du marché : données indisponibles'); if (mine && S.view === 'heat') setView('chart'); }
+  } catch (e) { aLog(`exploration impossible : ${e.message || e}`, 'warn'); }
 }
 async function spiderStep() {
   if (!A.on || A.busy) return; A.busy = true;
@@ -344,12 +356,13 @@ async function spiderStep() {
       opened++; if (opened === 1) await spiderTo($('#bbody'));
       aLog(`ENTRÉE [${r.name}] ${coin} ${p.side.toUpperCase()} @ ${fmtPx(p.entry)} · stop ${fmtPx(p.stop)} · objectif ${fmtPx(p.target)} · risque ${sgnUsd(-p.riskUsd)} · ${r.why.join(' ; ')}`, 'info', coin); toast(`Clawd [${r.name}] : ${p.side} ${coin} @ ${fmtPx(p.entry)}`);
     }
+    A.n = (A.n || 0) + 1; await scout((A.n - 1) % 5, coin);
     if (opened) aSave(); aLog(`${coin} : ${opened}/${res.length} stratégie(s) en position${notes.length ? ' — ' + notes.join(' · ') : ''}`, 'info', coin);
   } catch (e) { aLog(`erreur de patrouille : ${e.message || e}`, 'warn'); } finally { A.busy = false; if (S.btab === 'agents') renderBottom(); }
 }
 function agentCtl(act) {
   const now = Date.now();
-  if (act === 'toggle') { for (const { book } of bookList()) if (book.s.halted === 'kill') book.s.halted = null; A.on = !A.on; spiderWake(A.on); aLog(A.on ? `Clawd démarré : ${STRATS.length} stratégies en parallèle (PAPIER, ${usdK(ACFG.equity0)} fictifs chacune, un compte séparé par stratégie, patrouille toutes les 12 s)` : 'Clawd arrêté (les positions ouvertes restent gérées : stop/objectif)'); if (A.on) spiderStep(); }
+  if (act === 'toggle') { for (const { book } of bookList()) if (book.s.halted === 'kill') book.s.halted = null; A.on = !A.on; spiderWake(A.on); aLog(A.on ? `Clawd démarré : ${STRATS.length} stratégies en parallèle (PAPIER, ${usdK(ACFG.equity0)} fictifs chacune, un compte séparé par stratégie, il se promène lentement et va chercher ses données sur les autres graphiques et panneaux)` : 'Clawd arrêté (les positions ouvertes restent gérées : stop/objectif)'); if (A.on) spiderStep(); }
   else if (act === 'follow') { A.follow = !A.follow; aSave(); }
   else if (act === 'kill') { A.on = false; spiderWake(false); let n = 0; for (const { book } of bookList()) { book.kill(); n += book.flatten(marksObj(), now).length; } aLog(`COUPE-CIRCUIT : tout est arrêté, ${n} position(s) fermée(s) au prix de marque`, 'warn'); aSave(); }
   else if (act === 'reset') { if (!confirm('Remettre toutes les stratégies à zéro (capital fictif, historique, journal) ?')) return; A.on = false; spiderWake(false); for (const st of STRATS) A.books[st.id] = new PaperBook(ACFG); A.log = []; A.visited = {}; aSave(); }
@@ -472,7 +485,7 @@ async function startApp() {
   if (!S.map.has(S.sym)) S.sym = S.map.has('BTC') ? 'BTC' : S.ctxs[0]?.coin || 'BTC';
   setMobile('chart'); setView('chart'); await loadChart(); subscribeBook(); rebindFlow(); loadRv().then(renderTop); loadXv();
   setInterval(() => { if (liqDirty || S.rtab === 'flow') { if (S.rtab === 'flow' || S.rtab === 'liq') renderRight(); renderTop(); } if (liqDirty) { liqDirty = false; updateMarkers(); } }, 2000);
-  setInterval(spiderStep, 12000); spiderRest(); $('#spider').addEventListener('click', () => { S.btab = 'agents'; savePrefs(); if (S.hide.bottom) toggleHide('bottom'); renderBottom(); }); setInterval(() => loadChain().then(() => { if (S.rtab === 'chain') renderRight(); renderTop(); }), 60000);
+  setInterval(spiderStep, 5000); spiderRest(); $('#spider').addEventListener('click', () => { S.btab = 'agents'; savePrefs(); if (S.hide.bottom) toggleHide('bottom'); renderBottom(); }); setInterval(() => loadChain().then(() => { if (S.rtab === 'chain') renderRight(); renderTop(); }), 60000);
   setInterval(renderClocks, 1000); setInterval(tickUtc, 1000); setInterval(renderStatus, 2000);
   setInterval(loadCtx, 12000); setInterval(() => { loadBot().then(() => { renderBottom(); renderWatch(); }).catch(() => renderStatus()); }, 60000); setInterval(() => loadNews().then(() => { if (S.rtab === 'stream') renderRight(); }), 600000); setInterval(loadRv, 600000); setInterval(() => { if (S.rtab === 'xven') loadXv(); }, 6000);
   setInterval(() => { renderTop(); renderWatch(); if (S.btab === 'positions' || S.btab === 'agents') renderBottom(); const c = S.map.get(S.sym); if (c) renderBar(); }, 3000);
