@@ -6,6 +6,9 @@ import { LiveAggregator, applyCandle } from './lib/candles.js';
 import { scan, aggregateFunding } from './lib/scan.js';
 import { squarify } from './lib/treemap.js';
 import { realizedVol } from './lib/indicators.js';
+import * as OKX from './lib/okx.js';
+import { LiqStore, liqBuckets } from './lib/liq.js';
+import { FlowTracker } from './lib/flow.js';
 import { px as fmtPx, pct as fmtPct, usdK, sgnUsd, ago, esc } from './lib/fmt.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -20,9 +23,9 @@ const S = {
   sym: prefs.sym || 'BTC', tf: prefs.tf || '15m', type: prefs.type || 'candles', ind: prefs.ind || { vwap: false }, log: !!prefs.log, view: 'chart', rtab: prefs.rtab || 'stream', btab: prefs.btab || 'positions',
   ctxs: [], map: new Map(), mids: new Map(), pins: prefs.pins || ['BTC', 'ETH', 'SOL'], sort: { k: 'volUsd', d: -1 }, q: '', scan: [], seen: new Map(), news: [], newsErr: null, bot: null, botErr: null, botAt: 0,
   alerts: store.get('axon.alerts', []), fired: [], filter: 'all', global: null, fng: null, rv: null, ctxAt: 0, ctxErr: null, rest: { ms: null }, book: null, cmp: null, xv: {}, log_: [], health: {},
-  lw: prefs.lw || 330, rw: prefs.rw || 340, bh: prefs.bh || 230, hide: prefs.hide || {},
+  liqMark: prefs.liqMark !== false, okx: { status: 'idle', insts: null, err: null }, lw: prefs.lw || 330, rw: prefs.rw || 340, bh: prefs.bh || 230, hide: prefs.hide || {},
 };
-const savePrefs = () => store.set('axon.prefs', { sym: S.sym, tf: S.tf, type: S.type, ind: S.ind, log: S.log, rtab: S.rtab, btab: S.btab, pins: S.pins, lw: S.lw, rw: S.rw, bh: S.bh, hide: S.hide });
+const savePrefs = () => store.set('axon.prefs', { sym: S.sym, tf: S.tf, type: S.type, ind: S.ind, log: S.log, rtab: S.rtab, btab: S.btab, pins: S.pins, liqMark: S.liqMark, lw: S.lw, rw: S.rw, bh: S.bh, hide: S.hide });
 const log = (m, lvl = 'info') => { S.log_.unshift({ t: Date.now(), m, lvl }); S.log_.length = Math.min(S.log_.length, 200); if (S.btab === 'log') renderBottom(); };
 const toast = (m) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = m; $('#toast').appendChild(d); setTimeout(() => d.remove(), 6000); };
 const get = async (url, ms = 9000) => { const r = await fetch(url, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); if (r.headers.get('X-SW-Cache')) throw new Error('réponse du cache hors ligne (périmée)'); return r.json(); };
@@ -37,9 +40,10 @@ const CHECKS = [
   ['Marches API · sentiment (Fear & Greed)', async () => { const d = await get('/api/sentiment'); S.fng = d.fng?.now || null; if (!S.fng) throw new Error('indice absent'); return `${S.fng.value} ${S.fng.label}`; }],
   ['Marches API · bot paper (comptes)', async () => { await loadBot(); return `${S.bot?.accounts?.length ?? 0} comptes`; }],
   ['Actualités (Yahoo Finance via Marches)', async () => { await loadNews(); if (S.newsErr) throw new Error(S.newsErr); return `${S.news.length} titres`; }],
+  ['OKX (liquidations + flux d\'ordres)', async () => { S.okx.insts = await OKX.instruments(); if (!S.okx.insts.size) throw new Error('aucun contrat'); const h = await OKX.liqHistory('BTC', S.okx.insts); LIQ.addHistory('BTC', h); startOkx(); return `${S.okx.insts.size} perps USDT · ${h.length} liq. BTC récentes`; }],
   ['Coinbase Exchange (spot, comparaison)', async () => { const t = await get('https://api.exchange.coinbase.com/products/BTC-USD/ticker', 6000); if (!(+t.price > 0)) throw new Error('prix invalide'); return `BTC ${fmtPx(+t.price)}`; }],
 ];
-const DISABLED = [['Liquidations (flux dédié)', 'aucune source gratuite fiable branchée'], ['Baleines / on-chain', 'non implémenté (tranche suivante)'], ['Options / volatilité implicite', 'non implémenté'], ['Agents AXON', 'non implémenté — seul le trader LLM paper du bot est lisible'], ['Exécution réelle', 'désactivée par politique : paper uniquement']];
+const DISABLED = [['Baleines / on-chain', 'non implémenté (tranche suivante)'], ['Options / volatilité implicite', 'non implémenté'], ['Agents AXON', 'non implémenté — seul le trader LLM paper du bot est lisible'], ['Exécution réelle', 'désactivée par politique : paper uniquement']];
 
 async function boot() {
   const box = $('#boot-lines'); const row = (name) => { const d = document.createElement('div'); d.className = 'bl'; d.innerHTML = `<span>${esc(name)}</span><span class="d"></span><span class="s WAIT">WAIT</span>`; box.appendChild(d); return d; };
@@ -107,7 +111,7 @@ async function loadChart() {
     liveUnsub = sock?.subscribe({ type: 'candle', coin: sym, interval: hlInterval(tf) }, (d) => { if (tok !== chartTok) return; const c = HL.normCandle(d); if (c) chart.update(c); });
     if (S.cmp) loadCompare();
   } catch (e) { toast(`Graphique indisponible : ${e.message || e}`); log(`chart ${key}: ${e.message || e}`, 'warn'); }
-  renderBar(); renderLegend(null);
+  renderBar(); renderLegend(null); updateMarkers();
 }
 async function loadMore() {
   if (busyMore || exhausted || SUBSEC[S.tf] || !chart.candles.length) return; busyMore = true; const tok = chartTok;
@@ -120,7 +124,7 @@ function renderLegend(c) {
   const ind = chart.indLegend(c?.time).map((i) => `<span style="color:${i.color}">${esc(i.label)} ${fmtPx(i.v)}</span>`).join('');
   el.innerHTML = `<div class="l1"><b>${esc(S.sym)}-PERP · ${esc(S.tf)}</b><span class="${k}">O ${fmtPx(last.open)} H ${fmtPx(last.high)} L ${fmtPx(last.low)} C ${fmtPx(last.close)}</span>${last.chg != null ? `<span class="${cls(last.chg)}">${fmtPct(last.chg)}</span>` : ''}<span class="mut">V ${last.volume >= 1000 ? (last.volume / 1000).toFixed(1) + 'K' : last.volume.toFixed(2)}</span></div>${ind ? `<div class="l2">${ind}</div>` : ''}`;
 }
-function setSym(s0) { const s = canon(s0); if (!s) { toast(`Symbole inconnu : ${s0}`); return false; } S.sym = s; S.book = null; savePrefs(); S.cmp = S.cmp === s ? null : S.cmp; loadChart(); subscribeBook(); renderWatch(); renderBar(); if (S.view !== 'chart') setView('chart'); loadXv(); return true; }
+function setSym(s0) { const s = canon(s0); if (!s) { toast(`Symbole inconnu : ${s0}`); return false; } S.sym = s; S.book = null; savePrefs(); S.cmp = S.cmp === s ? null : S.cmp; loadChart(); subscribeBook(); rebindFlow(); renderWatch(); renderBar(); if (S.view !== 'chart') setView('chart'); loadXv(); return true; }
 function setTf(tf) { if (!TFS.includes(tf)) { toast(`Unité inconnue : ${tf}`); return; } S.tf = tf; savePrefs(); loadChart(); if (S.view === 'norm') renderNorm(); }
 function setType(t) { if (!['candles', 'ohlc', 'line', 'area', 'ha'].includes(t)) { toast(`Type inconnu : ${t}`); return; } S.type = t; savePrefs(); chart.setType(t); renderBar(); }
 function toggleInd(k) { S.ind = { ...S.ind, [k]: !S.ind[k] }; savePrefs(); chart.setIndicators(S.ind); renderLegend(null); renderBar(); }
@@ -130,7 +134,7 @@ function renderBar() {
   const c = S.map.get(S.sym), tfs = TFS.map((t) => `<button type="button" data-tf="${t}" class="${t === S.tf ? 'on' : ''}">${t}</button>`).join('');
   const types = ['candles', 'ohlc', 'line', 'area', 'ha'].map((t) => `<option value="${t}" ${t === S.type ? 'selected' : ''}>${t === 'ha' ? 'Heikin-Ashi' : t}</option>`).join('');
   const src = SUBSEC[S.tf] ? `bougies ${S.tf} construites des échanges réels depuis ${S.sinceT ? new Date(S.sinceT).toISOString().slice(11, 19) + ' UTC' : 'maintenant'} (pas d'historique sous la minute)` : 'Hyperliquid · historique + flux';
-  $('#chart-bar').innerHTML = `<span class="sym">${esc(S.sym)}-PERP</span><span class="mono ${cls(c?.change24hPct)}">${c ? fmtPx(markOf(S.sym)) + ' ' + fmtPct(c.change24hPct) : '—'}</span><div class="grp">${tfs}</div><select id="type-sel" aria-label="Chart type">${types}</select><button type="button" id="ind-btn">Indicators (${Object.values(S.ind).filter(Boolean).length})</button><button type="button" id="log-btn" class="${S.log ? 'on' : ''}">LOG</button><button type="button" id="cmp-btn" class="${S.cmp ? 'on' : ''}">${S.cmp ? 'VS ' + esc(S.cmp) + ' ✕' : 'COMPARE'}</button><button type="button" id="fit-btn">FIT</button><button type="button" id="fs-btn">FULL</button><span class="sp"></span><span class="src">${esc(src)}</span>`;
+  $('#chart-bar').innerHTML = `<span class="sym">${esc(S.sym)}-PERP</span><span class="mono ${cls(c?.change24hPct)}">${c ? fmtPx(markOf(S.sym)) + ' ' + fmtPct(c.change24hPct) : '—'}</span><div class="grp">${tfs}</div><select id="type-sel" aria-label="Chart type">${types}</select><button type="button" id="ind-btn">Indicators (${Object.values(S.ind).filter(Boolean).length})</button><button type="button" id="log-btn" class="${S.log ? 'on' : ''}">LOG</button><button type="button" id="cmp-btn" class="${S.cmp ? 'on' : ''}">${S.cmp ? 'VS ' + esc(S.cmp) + ' ✕' : 'COMPARE'}</button><button type="button" id="liq-btn" class="${S.liqMark ? 'on' : ''}" title="Liquidations OKX sur le graphique">LIQ</button><button type="button" id="fit-btn">FIT</button><button type="button" id="fs-btn">FULL</button><span class="sp"></span><span class="src">${esc(src)}</span>`;
 }
 function indMenu(btn) {
   let m = $('#ind-menu'); if (m) { m.remove(); return; } m = document.createElement('div'); m.id = 'ind-menu';
@@ -175,13 +179,14 @@ function renderTop() {
   const px3 = ['BTC', 'ETH', 'SOL'].map((s) => { const c = S.map.get(s); return `<span class="tb click" data-sym="${s}"><span class="k">${s}</span><span class="v">${c ? fmtPx(markOf(s)) : '—'}</span><span class="v ${cls(c?.change24hPct)}">${c ? fmtPct(c.change24hPct, 1) : ''}</span></span>`; }).join('');
   const vol = S.ctxs.reduce((s, c) => s + (c.volUsd || 0), 0), fund = aggregateFunding(S.ctxs.filter((c) => c.volUsd >= 20e6));
   const g = S.global;
-  $('#topbar').innerHTML = `<span class="brand">AXON</span>${px3}${t('MCAP', g ? usdK(g.totalMarketCap) : 'n/a')}${t('BTC.D', g ? g.btcDominance.toFixed(1) + '%' : 'n/a')}${t('F&G', S.fng ? `${S.fng.value}` : 'n/a', S.fng && S.fng.value < 25 ? 'down' : S.fng && S.fng.value > 60 ? 'up' : '')}${t('HL VOL 24H', S.ctxs.length ? usdK(vol) : 'n/a')}${t('FUND (OI-W)', fund == null ? 'n/a' : fmtPct(fund, 1) + '/y', fund > 25 ? 'up' : fund < 0 ? 'down' : '')}${t('BTC RV', S.rv == null ? 'n/a' : S.rv.toFixed(0) + '%')}${t('LIQ', 'n/a', 'mut')}<span class="sp" style="flex:1"></span><span class="tb">${statusDot(sock?.status)}<span class="k">HL WS</span><span class="v">${esc(sock?.status || 'off')}</span></span><span class="tb"><span class="badge on">PAPER</span><span class="badge">LIVE OFF</span></span><span class="tb"><span class="v" id="utc"></span></span>`;
+  $('#topbar').innerHTML = `<span class="brand">AXON</span>${px3}${t('MCAP', g ? usdK(g.totalMarketCap) : 'n/a')}${t('BTC.D', g ? g.btcDominance.toFixed(1) + '%' : 'n/a')}${t('F&G', S.fng ? `${S.fng.value}` : 'n/a', S.fng && S.fng.value < 25 ? 'down' : S.fng && S.fng.value > 60 ? 'up' : '')}${t('HL VOL 24H', S.ctxs.length ? usdK(vol) : 'n/a')}${t('FUND (OI-W)', fund == null ? 'n/a' : fmtPct(fund, 1) + '/y', fund > 25 ? 'up' : fund < 0 ? 'down' : '')}${t('BTC RV', S.rv == null ? 'n/a' : S.rv.toFixed(0) + '%')}${liqTop()}<span class="sp" style="flex:1"></span><span class="tb">${statusDot(sock?.status)}<span class="k">HL WS</span><span class="v">${esc(sock?.status || 'off')}</span></span><span class="tb"><span class="badge on">PAPER</span><span class="badge">LIVE OFF</span></span><span class="tb"><span class="v" id="utc"></span></span>`;
   tickUtc();
 }
 const tickUtc = () => { const e = $('#utc'); if (e) e.textContent = new Date().toISOString().slice(0, 19).replace('T', ' ') + 'Z'; };
+function liqTop() { let tot = 0, full = true; for (const c of ['BTC', 'ETH', 'SOL']) { const w = LIQ.window(3600e3, { coin: c }); tot += w.total; full = full && w.complete; } return `<span class="tb click" data-rtab="liq" title="Liquidations OKX BTC+ETH+SOL sur 1 h${full ? '' : ' (couverture partielle)'}"><span class="k">LIQ 1H</span><span class="v">${S.okx.insts ? usdK(tot) + (full ? '' : '*') : 'n/a'}</span></span>`; }
 function renderStatus() {
   const age = S.ctxAt ? ago(Date.now() - S.ctxAt) : '—';
-  $('#status').innerHTML = `<span>${statusDot(sock?.status)} WS <b>${esc(sock?.status || 'off')}</b> · msgs <b>${sock?.msgCount ?? 0}</b> · reconnects <b>${sock?.reconnects ?? 0}</b></span><span>REST <b>${S.rest.ms ?? '—'} ms</b> · contexts <b>${age}</b>${S.ctxErr ? ' <span class="down">ERR</span>' : ''}</span><span>bot <b>${S.botAt ? ago(Date.now() - S.botAt) : 'n/a'}</b>${S.botErr ? ' <span class="down">ERR</span>' : ''}</span><span style="flex:1"></span><span>Mode <b>PAPER</b> · live execution disabled · sources: Hyperliquid, CoinGecko, Coinbase, Yahoo</span><span>${BUILD}</span>`;
+  $('#status').innerHTML = `<span>${statusDot(sock?.status)} WS <b>${esc(sock?.status || 'off')}</b> · msgs <b>${sock?.msgCount ?? 0}</b> · reconnects <b>${sock?.reconnects ?? 0}</b></span><span>REST <b>${S.rest.ms ?? '—'} ms</b> · contexts <b>${age}</b>${S.ctxErr ? ' <span class="down">ERR</span>' : ''}</span><span>OKX <b>${esc(S.okx.status)}</b> · liq <b>${LIQ.list.length}</b></span><span>bot <b>${S.botAt ? ago(Date.now() - S.botAt) : 'n/a'}</b>${S.botErr ? ' <span class="down">ERR</span>' : ''}</span><span style="flex:1"></span><span>Mode <b>PAPER</b> · live execution disabled · sources: Hyperliquid, CoinGecko, Coinbase, Yahoo</span><span>${BUILD}</span>`;
 }
 
 // ====================================================== liste de suivi
@@ -224,13 +229,65 @@ async function renderNorm() {
 }
 let normTok = 0;
 
+
+// ====================================================== liquidations (OKX) et flux d'ordres
+const LIQ = new LiqStore(); let okxSock = null, liqBackfilled = new Set(), flowUnsubs = [], FLOW = { coin: null, hl: new FlowTracker(), okx: new FlowTracker(), okxInst: null, okxErr: null };
+function startOkx() {
+  if (okxSock) return; okxSock = new OKX.OkxSocket({ onStatus: (st) => { S.okx.status = st; if (st === 'stale' || st === 'reconnecting') log(`OKX WebSocket ${st}`, 'warn'); renderStatus(); } }); okxSock.connect();
+  okxSock.subscribe({ channel: 'liquidation-orders', instType: 'SWAP' }, (data) => {
+    let big = null; for (const l of OKX.parseLiqRows(data, S.okx.insts)) if (LIQ.add(l) && l.usd >= 1e6 && (!big || l.usd > big.usd)) big = l;
+    if (big) toast(`LIQ ${big.coin} ${big.side.toUpperCase()} ${usdK(big.usd)} @ ${fmtPx(big.px)} (OKX)`); liqDirty = true;
+  });
+}
+let liqDirty = false;
+async function backfillLiq(coin) { if (!S.okx.insts || liqBackfilled.has(coin) || !S.okx.insts.has(`${coin}-USDT-SWAP`)) return; liqBackfilled.add(coin); try { LIQ.addHistory(coin, await OKX.liqHistory(coin, S.okx.insts)); liqDirty = true; } catch (e) { liqBackfilled.delete(coin); log(`liquidations ${coin}: ${e.message || e}`, 'warn'); } }
+function rebindFlow() {
+  flowUnsubs.forEach((u) => u()); flowUnsubs = []; const coin = S.sym; FLOW = { coin, hl: new FlowTracker(), okx: new FlowTracker(), okxInst: null, okxErr: null };
+  const f = FLOW; flowUnsubs.push(sock?.subscribe({ type: 'trades', coin }, (arr) => { for (const t of HL.tradesFromWs(arr)) { const side = OKX.hlSide(t.side); if (side) f.hl.push({ ...t, side, tid: `hl${t.tid}` }); } }) || (() => {}));
+  const inst = S.okx.insts?.get(`${coin}-USDT-SWAP`); if (!inst) { f.okxErr = S.okx.insts ? `pas de perp USDT ${coin} sur OKX` : 'OKX indisponible'; backfillLiq(coin); return; }
+  f.okxInst = inst; backfillLiq(coin);
+  OKX.tradesHistory(inst.instId, S.okx.insts).then((rows) => { if (FLOW === f) for (const r of rows) f.okx.push(r); }).catch((e) => { f.okxErr = `rattrapage : ${e.message || e}`; });
+  if (okxSock) flowUnsubs.push(okxSock.subscribe({ channel: 'trades', instId: inst.instId }, (data) => { if (FLOW !== f) return; for (const d of data) { const t = OKX.normTrade(d, inst); if (t) f.okx.push(t); } }));
+}
+function updateMarkers() {
+  if (!chart) return; if (!S.liqMark) { chart.setMarkers([]); return; }
+  const c = S.map.get(S.sym), thr = Math.max(25e3, (c?.volUsd || 0) * 5e-6), out = [];
+  for (const [time, v] of liqBuckets(LIQ.list, S.sym, barSecOf(S.tf))) { if (v.longUsd >= thr) out.push({ time, position: 'belowBar', color: '#f6465d', shape: 'circle', text: usdK(v.longUsd) }); if (v.shortUsd >= thr) out.push({ time, position: 'aboveBar', color: '#2ebd85', shape: 'circle', text: usdK(v.shortUsd) }); }
+  chart.setMarkers(out);
+}
+const cvdSvg = (pts, w = 300, h = 46) => {
+  if (pts.length < 2) return `<div class="mut" style="padding:6px 0">CVD : pas encore assez d'échanges</div>`; const v = pts.map((p) => p.cvd), lo = Math.min(...v, 0), hi = Math.max(...v, 0), sp = hi - lo || 1;
+  const xy = pts.map((p, i) => `${((i / (pts.length - 1)) * w).toFixed(1)},${(h - 2 - ((p.cvd - lo) / sp) * (h - 4)).toFixed(1)}`).join(' '), z = (h - 2 - ((0 - lo) / sp) * (h - 4)).toFixed(1);
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:${h}px"><line x1="0" x2="${w}" y1="${z}" y2="${z}" stroke="#2a323d" stroke-dasharray="3 3"/><polyline fill="none" stroke="${v.at(-1) >= 0 ? '#2ebd85' : '#f6465d'}" stroke-width="1.5" points="${xy}"/></svg>`;
+};
+function flowBlock(title, tr, note, thr) {
+  const w = tr.windows(), n = tr.t.length, since = tr.firstT ? new Date(tr.firstT * 1000).toISOString().slice(11, 19) : null;
+  const rows = w.map((x) => `<tr><td>${x.sec / 60}m${x.complete ? '' : '*'}</td><td class="r mono up">${usdK(x.buyUsd)}</td><td class="r mono down">${usdK(x.sellUsd)}</td><td class="r mono ${cls(x.delta)}">${x.delta >= 0 ? '+' : '−'}${usdK(Math.abs(x.delta))}</td><td class="r mono">${x.buyPct == null ? '—' : x.buyPct.toFixed(0) + '%'}</td><td class="r mono mut">${x.n}</td></tr>`).join('');
+  const tape = tr.big(thr, 12).map((x) => `<div class="lrow2"><span class="mono mut">${new Date(x.time * 1000).toISOString().slice(11, 19)}</span><span class="${x.side === 'buy' ? 'up' : 'down'}">${x.side === 'buy' ? 'BUY' : 'SELL'}</span><span class="r mono">${usdK(x.usd)}</span><span class="r mono">${fmtPx(x.px)}</span></div>`).join('');
+  return `<div class="fl-h"><b>${esc(title)}</b><span class="mut">${n ? `${n} échanges depuis ${since}Z` : 'aucun échange reçu'}</span></div>${n ? `<table><tr><th></th><th class="r">BUY</th><th class="r">SELL</th><th class="r">DELTA</th><th class="r">BUY%</th><th class="r">N</th></tr>${rows}</table>${cvdSvg(tr.cvd(15).slice(-120))}<div class="mut" style="font-size:10px">CVD (delta cumulé, pas de 15 s) · gros échanges ≥ ${usdK(thr)}</div>${tape || '<div class="mut" style="padding:4px 0">Aucun gros échange.</div>'}` : '<div class="empty">En attente d\'échanges…</div>'}<div class="note">${esc(note)}</div>`;
+}
+function renderFlow() {
+  const c = S.map.get(S.sym), thr = FlowTracker.bigThreshold(c?.volUsd), f = FLOW;
+  return `<div class="note" style="border-top:0">Delta = achats agressifs − ventes agressives (côté du taker de chaque échange réel). * = fenêtre pas encore couverte depuis l'ouverture. Seuil « gros échange » = 0,002 % du volume 24 h (bornes 10 K–500 K).</div>${flowBlock(`HYPERLIQUID · ${S.sym}-PERP`, f.hl, 'Flux WebSocket en direct, depuis l\'ouverture de la page (aucun historique disponible).', thr)}${f.okxInst ? flowBlock(`OKX · ${f.okxInst.instId}`, f.okx, 'Rattrapage REST des 500 derniers échanges puis flux WebSocket. Autre bourse : les deux colonnes ne se somment pas.', thr) : `<div class="fl-h"><b>OKX</b></div><div class="empty">${esc(f.okxErr || 'chargement…')}</div>`}`;
+}
+function renderLiq() {
+  const c = S.sym, wins = [['15m', 15 * 60e3], ['1h', 3600e3], ['4h', 4 * 3600e3]], inst = S.okx.insts?.has(`${c}-USDT-SWAP`);
+  const tbl = inst ? `<table><tr><th>${esc(c)}</th><th class="r">LONGS LIQ.</th><th class="r">SHORTS LIQ.</th><th class="r">N</th><th class="r">MAX</th></tr>${wins.map(([n, ms]) => { const w = LIQ.window(ms, { coin: c }); return `<tr><td>${n}${w.complete ? '' : '*'}</td><td class="r mono down">${usdK(w.longUsd)}</td><td class="r mono up">${usdK(w.shortUsd)}</td><td class="r mono mut">${w.n}</td><td class="r mono">${w.biggest ? usdK(w.biggest.usd) : '—'}</td></tr>`; }).join('')}</table>` : `<div class="empty">Pas de perp USDT ${esc(c)} sur OKX : aucune liquidation observable pour ce symbole.</div>`;
+  const top = LIQ.byCoin(3600e3).slice(0, 8), mx = Math.max(1, ...top.map((o) => o.total));
+  const topH = top.map((o) => `<div class="lq-row" data-sym="${esc(o.coin)}"><b>${esc(o.coin)}</b><span class="lq-bar"><i class="down" style="width:${(o.longUsd / mx * 100).toFixed(1)}%"></i><i class="up" style="width:${(o.shortUsd / mx * 100).toFixed(1)}%"></i></span><span class="mono">${usdK(o.total)}</span></div>`).join('') || '<div class="empty">Aucune liquidation observée sur la dernière heure.</div>';
+  const tape = LIQ.recent(40).map((l) => `<div class="lrow2 click" data-sym="${esc(l.coin)}"><span class="mono mut">${new Date(l.t).toISOString().slice(11, 19)}</span><span><b>${esc(l.coin)}</b> <span class="${l.side === 'long' ? 'down' : 'up'}">${l.side === 'long' ? 'LONG LIQ' : 'SHORT LIQ'}</span></span><span class="r mono">${usdK(l.usd)}</span><span class="r mono">${fmtPx(l.px)}</span></div>`).join('') || '<div class="empty">Aucune liquidation reçue pour l\'instant.</div>';
+  return `<div class="note" style="border-top:0">Liquidations forcées observées sur <b>OKX</b> (perps USDT). C'est une seule bourse : pas le total du marché. Long liquidé = vente forcée (rouge), short liquidé = achat forcé (vert). * = fenêtre partiellement couverte (rattrapage REST limité à 100 lignes, flux depuis l'ouverture ${new Date(LIQ.since).toISOString().slice(11, 19)}Z).</div>${tbl}<div class="fl-h"><b>TOP 1 H · TOUTES CRYPTOS OKX</b><span class="mut">flux en direct + rattrapage BTC/ETH/SOL/symbole vu</span></div>${topH}<div class="fl-h"><b>FLUX DES LIQUIDATIONS</b><span class="mut">WS ${esc(S.okx.status)}</span></div>${tape}`;
+}
+
 // ====================================================== panneau de droite
-const EVF = [['all', 'ALL'], ['scan', 'SCAN'], ['news', 'NEWS'], ['alert', 'ALERT'], ['bot', 'BOT']];
-const RT = [['stream', 'STREAM'], ['book', 'BOOK'], ['xven', 'XVEN']];
+const EVF = [['all', 'ALL'], ['scan', 'SCAN'], ['liq', 'LIQ'], ['news', 'NEWS'], ['alert', 'ALERT'], ['bot', 'BOT']];
+const RT = [['stream', 'STREAM'], ['flow', 'FLOW'], ['liq', 'LIQ'], ['book', 'BOOK'], ['xven', 'XVEN']];
 const hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
 function streamEvents() {
   const ev = [];
   for (const s of S.scan) ev.push({ t: s.since, tag: 'scan', text: s.text, src: `${s.source} · observed`, sym: s.coin, sev: s.severity });
+  for (const c of LIQ.cascades(300e3, 2e6)) { const w = LIQ.window(300e3, { coin: c.coin }); ev.push({ t: w.biggest?.t || Date.now(), tag: 'liq', text: `Cascade ${c.coin} : ${usdK(c.usd)} de ${c.side === 'long' ? 'longs' : 'shorts'} liquidés en 5 min`, src: 'OKX liquidation-orders · observé', sym: c.coin }); }
+  for (const l of LIQ.recent(200).filter((x) => x.usd >= 250e3).slice(0, 12)) ev.push({ t: l.t, tag: 'liq', text: `${l.coin} ${l.side === 'long' ? 'long' : 'short'} liquidé ${usdK(l.usd)} @ ${fmtPx(l.px)}`, src: 'OKX liquidation-orders · observé', sym: l.coin });
   for (const n of S.news) if (n.time) ev.push({ t: n.time, tag: 'news', text: n.title, src: n.publisher || 'Yahoo Finance', link: n.link });
   for (const a of S.fired) ev.push({ t: a.firedAt, tag: 'alert', text: `${a.sym} ${a.dir === 'above' ? '≥' : '≤'} ${fmtPx(a.price)} touched (mark ${fmtPx(a.firedPx)})`, src: 'AXON alert', sym: a.sym });
   for (const p of (S.bot?.accounts?.find((a) => a.id === 'llm')?.closed || []).slice(-8)) if (p.exitT) ev.push({ t: p.exitT * 1000, tag: 'bot', text: `LLM paper ${String(p.market).toUpperCase()} ${p.side} closed ${p.pnl >= 0 ? '+' : ''}${Math.round(p.pnl)} USD (${p.reason})`, src: 'Marches bot · paper', sym: String(p.market).toUpperCase() });
@@ -241,6 +298,8 @@ function renderRight() {
   if (S.rtab === 'stream') {
     let ev = streamEvents(); if (S.filter !== 'all') ev = ev.filter((e) => e.tag === S.filter);
     b.innerHTML = `<div class="chips">${EVF.map(([k, n]) => `<button type="button" class="chip ${S.filter === k ? 'on' : ''}" data-f="${k}">${n}</button>`).join('')}</div>${S.newsErr && (S.filter === 'all' || S.filter === 'news') ? `<div class="note">News: ${esc(S.newsErr)}</div>` : ''}` + (ev.map((e) => `<div class="ev-row ${e.sym ? 'click' : ''}" ${e.sym ? `data-sym="${esc(e.sym)}"` : ''}><span class="mono mut">${hhmm(e.t)}</span><span class="tg ${e.tag}">${e.tag.toUpperCase()}</span><span>${e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener noreferrer">${esc(e.text)}</a>` : esc(e.text)}<div class="src">${esc(e.src)}</div></span></div>`).join('') || '<div class="empty">Aucun événement observé pour ce filtre.</div>') + '<div class="note">Le scanner est déterministe : chaque ligne = une valeur mesurée sur Hyperliquid, avec son seuil. Aucune prédiction, aucun événement simulé.</div>';
+  } else if (S.rtab === 'flow') { b.innerHTML = renderFlow();
+  } else if (S.rtab === 'liq') { b.innerHTML = renderLiq();
   } else if (S.rtab === 'book') {
     const bk = S.book; if (!bk) { b.innerHTML = '<div class="empty">Carnet en attente (WebSocket l2Book)…</div>'; return; }
     const N = 14, asks = bk.asks.slice(0, N), bids = bk.bids.slice(0, N), mx = Math.max(...asks.map((l) => l.sz), ...bids.map((l) => l.sz)); const mid = (asks[0].px + bids[0].px) / 2;
@@ -254,7 +313,7 @@ function renderRight() {
 
 // ====================================================== panneau du bas
 const BT = [['positions', 'POSITIONS'], ['fills', 'FILLS'], ['alerts', 'ALERTS'], ['agents', 'AGENTS'], ['risk', 'RISK'], ['modules', 'MODULES'], ['log', 'LOG']];
-const MODULES = [['Chart engine', 'live', 'Lightweight Charts + indicateurs maison validés, 14 outils de dessin, 1 s–1 sem'], ['Market data', 'live', 'Hyperliquid REST + WS, reconnexion, statut stale'], ['Scanner', 'live', 'déterministe sur contextes Hyperliquid (4 règles)'], ['Positions / PnL', 'part', 'lecture seule du compte LLM paper du bot ; pas de positions AXON'], ['Risk', 'part', 'lecture + politique documentée ; aucun moteur de blocage (rien à exécuter)'], ['News', 'part', 'titres Yahoo seulement, pas de classement ni de résumé'], ['Order book', 'live', 'Hyperliquid l2Book (profondeur + échelle)'], ['Heatmap / normalisation', 'live', 'volume × variation 24 h ; multi-actifs normalisés'], ['Liquidations', 'todo', 'aucun flux gratuit fiable branché'], ['On-chain / baleines', 'todo', 'non implémenté'], ['Options / vol implicite', 'todo', 'non implémenté'], ['Footprint / flux d\'ordres', 'block', 'l\'API publique ne fournit que ~10 échanges récents : flux historique indisponible'], ['Prévisions', 'todo', 'non implémenté — aucune prévision affichée'], ['Agents AXON', 'todo', 'non implémenté ; aucune activité d\'agent simulée'], ['Exécution réelle', 'block', 'désactivée par politique (paper uniquement)']];
+const MODULES = [['Chart engine', 'live', 'Lightweight Charts + indicateurs maison validés, 14 outils de dessin, 1 s–1 sem'], ['Market data', 'live', 'Hyperliquid REST + WS, reconnexion, statut stale'], ['Scanner', 'live', 'déterministe sur contextes Hyperliquid (4 règles)'], ['Positions / PnL', 'part', 'lecture seule du compte LLM paper du bot ; pas de positions AXON'], ['Risk', 'part', 'lecture + politique documentée ; aucun moteur de blocage (rien à exécuter)'], ['News', 'part', 'titres Yahoo seulement, pas de classement ni de résumé'], ['Order book', 'live', 'Hyperliquid l2Book (profondeur + échelle)'], ['Heatmap / normalisation', 'live', 'volume × variation 24 h ; multi-actifs normalisés'],  ['Liquidations', 'part', 'OKX uniquement (une bourse) : flux WS + rattrapage REST, repères sur le graphique ; pas de total marché'], ['Order flow / CVD', 'part', 'delta des échanges réels : Hyperliquid en direct depuis l\'ouverture, OKX avec rattrapage de 500 échanges'], ['On-chain / baleines', 'todo', 'non implémenté'], ['Options / vol implicite', 'todo', 'non implémenté'], ['Footprint / flux historique', 'block', 'Hyperliquid ne fournit que ~10 échanges récents en REST : pas de footprint ni de CVD historique'], ['Prévisions', 'todo', 'non implémenté — aucune prévision affichée'], ['Agents AXON', 'todo', 'non implémenté ; aucune activité d\'agent simulée'], ['Exécution réelle', 'block', 'désactivée par politique (paper uniquement)']];
 function renderBottom() {
   $('#btabs').innerHTML = BT.map(([k, n]) => `<button type="button" role="tab" data-b="${k}" aria-selected="${S.btab === k}">${n}</button>`).join(''); const b = $('#bbody'), acc = S.bot?.accounts?.find((a) => a.id === 'llm');
   const noBot = `<div class="empty">Données du bot indisponibles${S.botErr ? ` (${esc(S.botErr)})` : ''}.</div>`;
@@ -313,7 +372,8 @@ let started = false;
 async function startApp() {
   if (started) return; started = true; applyLayout(); renderClocks(); renderTools(); renderViews(); initChart(); renderTop(); renderStatus(); renderWatch(); renderBar(); renderRight(); renderBottom();
   if (!S.map.has(S.sym)) S.sym = S.map.has('BTC') ? 'BTC' : S.ctxs[0]?.coin || 'BTC';
-  setView('chart'); await loadChart(); subscribeBook(); loadRv().then(renderTop); loadXv();
+  setView('chart'); await loadChart(); subscribeBook(); rebindFlow(); loadRv().then(renderTop); loadXv();
+  setInterval(() => { if (liqDirty || S.rtab === 'flow') { if (S.rtab === 'flow' || S.rtab === 'liq') renderRight(); renderTop(); } if (liqDirty) { liqDirty = false; updateMarkers(); } }, 2000);
   setInterval(renderClocks, 1000); setInterval(tickUtc, 1000); setInterval(renderStatus, 2000);
   setInterval(loadCtx, 12000); setInterval(() => { loadBot().then(() => { renderBottom(); renderWatch(); }).catch(() => renderStatus()); }, 60000); setInterval(() => loadNews().then(() => { if (S.rtab === 'stream') renderRight(); }), 600000); setInterval(loadRv, 600000); setInterval(() => { if (S.rtab === 'xven') loadXv(); }, 6000);
   setInterval(() => { renderTop(); renderWatch(); if (S.btab === 'positions') renderBottom(); const c = S.map.get(S.sym); if (c) renderBar(); }, 3000);
@@ -337,6 +397,8 @@ document.addEventListener('click', (e) => {
   if ((el = t.closest('[data-del-alert]'))) { S.alerts = S.alerts.filter((a) => a.id !== +el.dataset.delAlert); store.set('axon.alerts', S.alerts); chart.setAlerts(S.alerts.filter((a) => a.sym === S.sym)); renderBottom(); return; }
   if (t.closest('#ind-btn')) { indMenu(t.closest('#ind-btn')); return; }
   if (t.closest('#log-btn')) { setLog(); return; }
+  if (t.closest('#liq-btn')) { S.liqMark = !S.liqMark; savePrefs(); updateMarkers(); renderBar(); return; }
+  if ((el = t.closest('[data-rtab]'))) { S.rtab = el.dataset.rtab; savePrefs(); renderRight(); return; }
   if (t.closest('#fit-btn')) { chart.chart.timeScale().fitContent(); return; }
   if (t.closest('#fs-btn')) { chart.fullscreen(); return; }
   if (t.closest('#cmp-btn')) { if (S.cmp) { S.cmp = null; loadCompare(); renderBar(); } else palOpen(), ($('#pal-in').value = 'CMP '), palRender(); return; }

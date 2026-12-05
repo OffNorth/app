@@ -11,5 +11,8 @@
 | Live chart against real Hyperliquid, zoom kept on update | browser run | pass |
 | Drawings persist across reload; Fib + fan render | browser run | pass |
 | Views NORM/HEAT/DEPTH, BOOK, XVEN, palette, panel collapse | browser run, no console errors | pass |
+| OKX liquidation conversion (contracts × ctVal × bankruptcy px), dedupe, windows + partial-coverage flag, cascades | unit tests | pass |
+| Flow delta/CVD/big trades, no invented bins; OKX socket replay | unit tests | pass |
+| LIQ + FLOW tabs, chart markers on real OKX/Hyperliquid data | browser run, no console errors | pass |
 | Mobile layout, accessibility audit, load test | not done | open |
-| Liquidations, on-chain, options, footprint, forecasts, agents | not implemented | open |
+| On-chain, options, footprint, forecasts, agents | not implemented | open |

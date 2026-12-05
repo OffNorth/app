@@ -98,3 +98,49 @@ test('carte thermique : surfaces proportionnelles, aucun recouvrement, tout rest
   for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) { const a = r[i], b = r[j]; assert.ok(a.x + a.w <= b.x + 1e-6 || b.x + b.w <= a.x + 1e-6 || a.y + a.h <= b.y + 1e-6 || b.y + b.h <= a.y + 1e-6, `${i}/${j} se recouvrent`); }
   assert.deepEqual(squarify([], 0, 0, 10, 10), []); assert.deepEqual(squarify(items, 0, 0, 0, 10), []);
 });
+
+import { parseInstruments, normLiq, parseLiqRows, normTrade, hlSide, OkxSocket } from '../public/axon/lib/okx.js';
+import { LiqStore, liqBuckets } from '../public/axon/lib/liq.js';
+import { FlowTracker } from '../public/axon/lib/flow.js';
+
+const INST = parseInstruments([{ instId: 'BTC-USDT-SWAP', instFamily: 'BTC-USDT', ctType: 'linear', settleCcy: 'USDT', ctVal: '0.01', state: 'live' }, { instId: 'BTC-USD-SWAP', instFamily: 'BTC-USD', ctType: 'inverse', settleCcy: 'BTC', ctVal: '100', state: 'live' }, { instId: 'X-USDT-SWAP', instFamily: 'X-USDT', ctType: 'linear', settleCcy: 'USDT', ctVal: '0', state: 'live' }]);
+test('OKX : seuls les contrats USDT linéaires valides sont retenus', () => { assert.deepEqual([...INST.keys()], ['BTC-USDT-SWAP']); assert.equal(INST.get('BTC-USDT-SWAP').coin, 'BTC'); });
+test('OKX : liquidation = contrats × valeur du contrat × prix de faillite ; invalides écartées', () => {
+  const l = normLiq({ sz: '16.47', bkPx: '43587.9', posSide: 'long', side: 'sell', ts: '1796506811429' }, 'BTC-USDT-SWAP', INST.get('BTC-USDT-SWAP'));
+  near(l.base, 0.1647, 1e-12); near(l.usd, 0.1647 * 43587.9, 1e-6); assert.equal(l.side, 'long'); assert.equal(l.t, 1796506811429);
+  for (const bad of [{ sz: '0', bkPx: '1', posSide: 'long', ts: '1' }, { sz: '1', bkPx: '0', posSide: 'long', ts: '1' }, { sz: '1', bkPx: '1', posSide: 'net', ts: '1' }, { sz: '1', bkPx: '1', posSide: 'long' }]) assert.equal(normLiq(bad, 'BTC-USDT-SWAP', INST.get('BTC-USDT-SWAP')), null);
+  assert.equal(parseLiqRows([{ instId: 'ETH-USDT-SWAP', details: [{ sz: '1', bkPx: '1', posSide: 'long', ts: '1' }] }], INST).length, 0, 'instrument inconnu écarté');
+});
+test('OKX : échanges — côté du taker et taille en monnaie de base', () => {
+  const t = normTrade({ px: '100', sz: '50', side: 'sell', ts: '2000', tradeId: '9' }, { ctVal: 0.01 }); near(t.sz, 0.5, 1e-12); assert.equal(t.side, 'sell'); assert.equal(t.time, 2);
+  assert.equal(normTrade({ px: '100', sz: '1', side: 'x', ts: '1', tradeId: '1' }, { ctVal: 1 }), null); assert.equal(hlSide('B'), 'buy'); assert.equal(hlSide('A'), 'sell'); assert.equal(hlSide('?'), null);
+});
+test('LiqStore : doublons, fenêtres, couverture honnête, cascades, regroupement par bougie', () => {
+  const now = 10_000_000, mk = (id, t, side, usd, coin = 'BTC') => ({ id, t, coin, inst: coin + '-USDT-SWAP', side, px: 1, base: usd, usd });
+  const s = new LiqStore(); s.since = now - 60_000;
+  assert.ok(s.add(mk('a', now - 1000, 'long', 100))); assert.equal(s.add(mk('a', now - 1000, 'long', 100)), false);
+  s.add(mk('b', now - 2000, 'short', 40)); s.add(mk('c', now - 90_000, 'long', 500)); s.add(mk('d', now - 3000, 'long', 700, 'ETH'));
+  let w = s.window(60_000, { coin: 'BTC', now }); assert.equal(w.longUsd, 100); assert.equal(w.shortUsd, 40); assert.equal(w.n, 2); assert.equal(w.complete, true);
+  w = s.window(300_000, { coin: 'BTC', now }); assert.equal(w.longUsd, 600); assert.equal(w.complete, false, 'avant l\'ouverture de la page : non couvert'); assert.equal(w.coveredFrom, now - 60_000);
+  s.addHistory('BTC', [mk('h1', now - 200_000, 'short', 10)], 100, now); assert.equal(s.window(300_000, { coin: 'BTC', now }).complete, true, 'historique non plein : tout est couvert');
+  s.addHistory('SOL', Array.from({ length: 100 }, (_, i) => mk('s' + i, now - 1000 * (i + 1), 'long', 1, 'SOL')), 100, now); assert.equal(s.coverFrom('SOL'), now - 100_000, 'page pleine : couverture limitée à la plus ancienne ligne');
+  assert.deepEqual(s.cascades(60_000, 600, now).map((c) => [c.coin, c.side]), [['ETH', 'long']]); assert.equal(s.byCoin(60_000, now)[0].coin, 'ETH');
+  const b = liqBuckets(s.list, 'BTC', 60); assert.equal([...b.values()].reduce((a, x) => a + x.longUsd + x.shortUsd, 0), 100 + 40 + 500 + 10);
+});
+test('FlowTracker : delta, fenêtres, doublons, CVD sans intervalle inventé, gros échanges', () => {
+  const f = new FlowTracker(); const now = 1000;
+  const T = (tid, time, side, px = 10, sz = 1) => ({ tid, time, side, px, sz });
+  assert.ok(f.push(T(1, 995, 'buy', 10, 3))); assert.equal(f.push(T(1, 995, 'buy', 10, 3)), false); f.push(T(2, 990, 'sell', 10, 1)); f.push(T(3, 900, 'sell', 10, 5)); assert.equal(f.push({ tid: 9, time: 1, px: 1, sz: 1, side: 'x' }), false);
+  const [m1, m5] = f.windows([60, 300], now); assert.equal(m1.buyUsd, 30); assert.equal(m1.sellUsd, 10); assert.equal(m1.delta, 20); assert.equal(m1.n, 2); near(m1.buyPct, 75, 1e-9); assert.equal(m5.sellUsd, 60); assert.equal(m1.complete, true); assert.equal(m5.complete, false, 'données depuis 900 s seulement');
+  const c = f.cvd(15); assert.deepEqual(c.map((x) => x.time), [900, 990]); assert.equal(c.at(-1).cvd, -50 + (20)); assert.equal(f.big(25).length, 2); assert.equal(FlowTracker.bigThreshold(1e9), 20000); assert.equal(FlowTracker.bigThreshold(1), 10000); assert.equal(FlowTracker.bigThreshold(1e12), 500000);
+});
+test('OkxSocket : abonnement rejoué après reconnexion, routage par canal, pong ignoré, stale', () => {
+  const timers = []; const socks = []; let nowV = 0;
+  class FakeWS { constructor(u) { this.u = u; this.sent = []; this.readyState = 0; socks.push(this); } send(x) { this.sent.push(x); } close() { this.readyState = 3; this.onclose?.(); } open() { this.readyState = 1; this.onopen(); } msg(o) { this.onmessage({ data: typeof o === 'string' ? o : JSON.stringify(o) }); } }
+  const st = []; const s = new OkxSocket({ WS: FakeWS, onStatus: (x) => st.push(x), setTimer: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimer: () => {}, rand: () => 1, now: () => nowV });
+  const got = []; s.connect(); socks[0].open(); s.subscribe({ channel: 'liquidation-orders', instType: 'SWAP' }, (d) => got.push(d)); s.subscribe({ channel: 'trades', instId: 'BTC-USDT-SWAP' }, (d) => got.push(['t', d]));
+  socks[0].msg('pong'); socks[0].msg({ arg: { channel: 'liquidation-orders', instType: 'SWAP' }, data: [{ x: 1 }] }); socks[0].msg({ arg: { channel: 'trades', instId: 'ETH-USDT-SWAP' }, data: [{ y: 1 }] }); socks[0].msg({ event: 'subscribe', arg: {} });
+  assert.deepEqual(got, [[{ x: 1 }]], 'seul le canal abonné reçoit'); assert.equal(s.msgCount, 3, 'pong non compté');
+  nowV = 30000; timers.at(-1).f(); assert.equal(s.status, 'stale'); socks[0].close(); assert.equal(s.status, 'reconnecting'); timers.at(-1).f(); socks[1].open();
+  assert.equal(socks[1].sent.length, 2, 'deux abonnements rejoués'); assert.equal(s.status, 'open');
+});

@@ -68,3 +68,7 @@ table { border-collapse: collapse; width: 100%; font-size: 11px; } th, td { padd
 .chart-bar select { height: 22px; } .chart-bar button.on { color: var(--amb); border-color: var(--amb); }
 
 .ph .sub { white-space: nowrap; } .wl-row .sym { overflow: hidden; white-space: nowrap; }
+.fl-h { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px 2px; border-top: 1px solid var(--line); color: var(--amb); font-size: 10.5px; letter-spacing: .04em; } .fl-h .mut { font-size: 10px; letter-spacing: 0; }
+.lrow2 { display: grid; grid-template-columns: 62px 1fr 64px 76px; gap: 6px; padding: 1px 8px; font: 11px var(--mono); } .lrow2.click { cursor: pointer; } .lrow2.click:hover { background: var(--panel2); } .lrow2 .r { text-align: right; }
+.lq-row { display: grid; grid-template-columns: 56px 1fr 64px; gap: 6px; align-items: center; padding: 1px 8px; cursor: pointer; font-size: 11px; } .lq-row:hover { background: var(--panel2); } .lq-bar { display: flex; height: 8px; background: #0b0e13; } .lq-bar i { display: block; height: 100%; } .lq-bar i.down { background: var(--down); } .lq-bar i.up { background: var(--up); } .tg.liq { color: #ff7a45; border-color: #6b3414; }
+#rtabs button { padding: 0 6px; }

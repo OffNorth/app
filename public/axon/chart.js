@@ -49,8 +49,11 @@ export class AxonChart {
     else if (t === 'ohlc') this.main = this.chart.addSeries(L.BarSeries, { ...base, upColor: COL.up, downColor: COL.down });
     else this.main = this.chart.addSeries(L.CandlestickSeries, { ...base, upColor: COL.up, downColor: COL.down, borderUpColor: COL.up, borderDownColor: COL.down, wickUpColor: COL.up, wickDownColor: COL.down });
     if (!this.vol) { this.vol = this.chart.addSeries(L.HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'vol', priceLineVisible: false, lastValueVisible: false }); this.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } }); }
-    this.paintMain();
+    this.markerApi = null; this.paintMain(); this.applyMarkers();
   }
+  /** Repères sur les bougies (liquidations) : [{ time, position, color, shape, text }]. */
+  setMarkers(list) { this.markers = (list || []).slice().sort((x, y) => x.time - y.time); this.applyMarkers(); }
+  applyMarkers() { const L = LWC(); if (!L.createSeriesMarkers) return; try { if (!this.markerApi) this.markerApi = L.createSeriesMarkers(this.main, this.markers || []); else this.markerApi.setMarkers(this.markers || []); } catch { /* repères indisponibles : le graphique reste correct */ } }
   shaped() { return this.type === 'ha' ? I.heikinAshi(this.candles) : this.candles; }
   barPoint(c) { return (this.type === 'line' || this.type === 'area') ? { time: c.time, value: c.close } : { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }; }
   paintMain() { this.main.setData(this.shaped().map((c) => this.barPoint(c))); this.vol.setData(this.candles.map((c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? 'rgba(46,189,133,.35)' : 'rgba(246,70,93,.35)' }))); }
