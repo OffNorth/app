@@ -116,3 +116,10 @@ table { border-collapse: collapse; width: 100%; font-size: 11px; } th, td { padd
 .spark { vertical-align: middle; } table.bt tr.sub td { color: var(--mut); } table.bt th, table.board th { white-space: nowrap; } .ag-top button:disabled { opacity: .5; cursor: wait; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .wl-row.sel .mut { color: #b5bfca; } #wl-body:focus-visible { outline: 1px solid var(--amb); outline-offset: -1px; }
+
+/* Thème clair + taille du texte (commandes THEME et FONT de la palette ; mémorisés sur cet appareil) */
+html[data-theme=light] { --bg: #eef1f5; --panel: #ffffff; --panel2: #f3f5f8; --line: #d5dbe3; --line2: #c3ccd7; --txt: #1d242d; --mut: #566272; --amb: #9a5b00; --up: #0b7a52; --down: #c4182f; --acc: #15669c; }
+html[data-theme=light] #clocks, html[data-theme=light] .pal-box, html[data-theme=light] #ind-menu, html[data-theme=light] #boot { background: #ffffff; }
+html[data-theme=light] .clk .t, html[data-theme=light] .chart-bar .sym { color: #0b1118; }
+html[data-theme=light] #help { background: rgba(255, 255, 255, .8); }
+html[data-fs="1"] body { zoom: 1.15; } html[data-fs="2"] body { zoom: 1.3; }

@@ -17,6 +17,7 @@ const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618];
 const FAN = [1 / 8, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 8]; const FANL = ['1/8', '1/4', '1/3', '1/2', '1/1', '2/1', '3/1', '4/1', '8/1'];
 
 export class AxonChart {
+  setTheme(light) { const g = light ? '#e3e8ee' : COL.grid, t = light ? '#4a5563' : COL.text, bd = light ? '#c9d1db' : '#161b22', lb = light ? '#dfe5ec' : '#1b222b'; this.chart.applyOptions({ layout: { background: { color: light ? '#ffffff' : COL.bg }, textColor: t, panes: { separatorColor: bd } }, grid: { vertLines: { color: g }, horzLines: { color: g } }, crosshair: { vertLine: { labelBackgroundColor: lb }, horzLine: { labelBackgroundColor: lb } }, rightPriceScale: { borderColor: bd }, timeScale: { borderColor: bd } }); }
   constructor(el, { onLegend = () => {}, onNeedMore = () => {}, onDrawings = () => {}, onAlert = () => {} } = {}) {
     this.el = el; this.cb = { onLegend, onNeedMore, onDrawings, onAlert };
     this.candles = []; this.type = 'candles'; this.barSec = 60; this.ind = {}; this.indSeries = []; this.log = false; this.auto = true;

@@ -41,3 +41,19 @@ Données : Hyperliquid réelles, 12 cryptos, bougies 1 h (208 j), 4 h (833 j) et
 - Même code que la page (copie dans `supabase/functions/axon-agent/`, simplifiée aux 5 stratégies). Aucune clé d'échange, aucun ordre réel, aucune exécution réelle possible depuis cette fonction.
 - Arrêt : `update axon_paper set state = jsonb_set(state, '{enabled}', 'false') where id = 'main';` ou `select cron.unschedule('axon-paper-tick');`.
 - Limites : fonction publique en lecture (données fictives) ; un POST public déclencherait un passage (garde-fou : minimum 2 min entre passages) ; l'état ne garde que 300 trades clos par stratégie.
+
+## v119 — Diversification, autres cryptos, régimes, serveur (résultats de recherche)
+
+Données réelles Hyperliquid, frais 11 pb aller-retour, paramètres de la stratégie non réglés sur ces tests. **Rien de tout cela n'est appliqué au code live** : ce sont des mesures, pas des recommandations d'allocation.
+
+**Hors univers (18 cryptos jamais utilisées pour choisir les stratégies, bougies 4 h)** — profit factor : momentum 30 j 1,44 · EMA 50/200 1,33 · Donchian 1,22 · Supertrend 1,41 · EMA 20/50 (1 j) 1,18. Toutes > 1 : le résultat ne vient pas du choix des 12 cryptos d'origine.
+
+**Régimes (BTC au-dessus / en dessous de sa moyenne 100 j)** — toutes les stratégies ont un PF > 1 dans les deux régimes (haussier / baissier) : momentum 1,52 / 1,15 · EMA 50/200 1,24 / 1,42 · Donchian 1,46 / 1,14 · Supertrend 1,31 / 1,39 · EMA 20/50 2,31 / 1,55.
+
+**Corrélation des P&L journaliers** — momentum–EMA 50/200 0,74 · momentum–Donchian 0,63 · EMA 50/200–Donchian 0,59 (même facteur : trois façons de suivre la tendance 4 h). Supertrend ≈ −0,09 / −0,06 avec les stratégies 4 h ; EMA 20/50 0,17 à 0,30.
+
+**Portefeuille (30 cryptos, 0,5 % de risque par trade, 791 jours)** — stratégies seules : Sharpe 0,98 à 1,44, drawdown 4,7 à 28,6 %. Cinq stratégies à poids égaux : Sharpe 1,77, drawdown 10,8 %. Poids inverse de la volatilité : Sharpe 2,01, drawdown 7,4 % (poids calculés sur la même période : optimiste, non appliqué ; le dimensionnement par ATR prend déjà la volatilité en compte).
+
+**Limites** : une seule période (2 à 4 ans, dominée par un marché baissier récent), échantillon de trades modeste pour les stratégies 1 j, aucune garantie de tenue hors échantillon.
+
+**Serveur 24 h/24 (v2)** : santé (dernier passage, erreurs de données), liste « près du signal », alertes de dérive (8 pertes d'affilée, PF < 0,7 sur 20 trades, drawdown ≥ 10 %) et notifications push (clés VAPID générées et gardées côté serveur ; service worker séparé `/axon/push-sw.js`). Le backtest de la page utilise une liste FIXE de 12 cryptos (BTC, ETH, SOL, XRP, DOGE, BNB, AVAX, LINK, SUI, ADA, LTC, HYPE).
