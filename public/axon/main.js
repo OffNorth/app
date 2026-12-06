@@ -171,7 +171,7 @@ function drawDepth() {
   const area = (arr, col, f) => { g.beginPath(); g.moveTo(X(arr[0].px), Y(0)); let prev = 0; for (const l of arr) { if (l.px < xmin || l.px > xmax) continue; g.lineTo(X(l.px), Y(prev)); g.lineTo(X(l.px), Y(l.c)); prev = l.c; } g.lineTo(X(arr.filter((l) => l.px >= xmin && l.px <= xmax).at(-1)?.px ?? mid), Y(0)); g.closePath(); g.fillStyle = f; g.fill(); g.strokeStyle = col; g.lineWidth = 1.2; g.stroke(); };
   area(bids, '#2ebd85', 'rgba(46,189,133,.22)'); area(asks, '#f6465d', 'rgba(246,70,93,.22)');
   g.fillStyle = '#6f7b89'; g.font = '10px monospace'; g.strokeStyle = '#151a21'; for (let i = 0; i <= 4; i++) { const p = xmin + ((xmax - xmin) * i) / 4; g.fillText(fmtPx(p), X(p) - 18, H - 8); g.beginPath(); g.moveTo(X(p), 0); g.lineTo(X(p), H - 24); g.stroke(); }
-  g.fillStyle = '#f5a623'; g.fillText(`${S.sym} mid ${fmtPx(mid)} · spread ${((b.asks[0].px - b.bids[0].px) / mid * 1e4).toFixed(2)} bps · cumulative size (coins) · Hyperliquid l2Book`, 8, 14);
+  g.fillStyle = '#ff5fa8'; g.fillText(`${S.sym} mid ${fmtPx(mid)} · spread ${((b.asks[0].px - b.bids[0].px) / mid * 1e4).toFixed(2)} bps · cumulative size (coins) · Hyperliquid l2Book`, 8, 14);
 }
 
 // ====================================================== horloges, barre supérieure, statut
