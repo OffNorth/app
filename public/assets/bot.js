@@ -326,6 +326,25 @@ export function createBot(ctx) {
     st.archLoading = false;
     if (st.el?.isConnected && st.d) { const b = st.el.querySelector('#bot-blot'); if (b && (st.tab === 'hist' || st.tab === 'strat' || st.tab === 'cal')) b.innerHTML = blotterHTML(); const td = st.el.querySelector('#bot-today'); if (td) td.innerHTML = todayHTML(); }
   }
+  // Compte AXON (papier, serveur Supabase) : 5 stratégies crypto à 100 000 $ chacune ; état lu directement, toutes les 60 s
+  const AXON_URL = 'https://glvxxxoxcxsxdnbofgqf.supabase.co/functions/v1/axon-agent';
+  async function loadAxon() {
+    if (st.axonAt && Date.now() - st.axonAt < 55e3) return;
+    st.axonAt = Date.now();
+    try {
+      const r = await fetch(AXON_URL, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      if (d.error || !d.books) throw new Error(d.error || 'no books');
+      const e0 = Number(d.equity0) || 100000, marks = d.marks || {};
+      const strategies = Object.entries(d.books).filter(([id]) => d.names?.[id]).map(([id, b]) => {
+        const unreal = (b.pos || []).reduce((s2, p) => { const m = marks[p.coin]; return m > 0 ? s2 + (p.side === 'long' ? 1 : -1) * (m - p.entry) * p.qty : s2; }, 0);
+        const cl = b.closed || [];
+        return { id, name: d.names[id], equity: e0 + (b.realized || 0) + unreal, unreal, n: cl.length, wins: cl.filter((c) => c.pnl > 0).length, pos: (b.pos || []).map((p) => ({ ...p, mark: marks[p.coin] })), halted: b.halted || null };
+      });
+      st.axon = strategies.length ? { start: e0, strategies, lastRun: d.lastRun || 0, enabled: d.enabled !== false } : null;
+    } catch { /* AXON injoignable : la carte garde les dernières valeurs, ou n'apparaît pas */ }
+  }
   async function load(after) {
     if (st.loading) return;
     st.loading = true;
@@ -337,6 +356,7 @@ export function createBot(ctx) {
       notifyNew(st.d?.events, st.d);
     } catch { st.err = true; }
     st.at = Date.now();
+    await loadAxon();
     st.loading = false;
     after?.();
   }
@@ -757,6 +777,24 @@ export function createBot(ctx) {
     </section>`;
   }
 
+  /** Compte AXON (papier) : une stratégie crypto par ligne, 100 000 $ chacune. */
+  function axonHTML(ax) {
+    const usd = (v) => `${(Number(v) || 0).toLocaleString(ctx.locale(), { maximumFractionDigits: 0 })} $`;
+    const total = ax.strategies.reduce((s, x) => s + x.equity, 0), start = ax.start * ax.strategies.length, ret = (total / start - 1) * 100;
+    const strat = ax.strategies.map((x) => {
+      const r = (x.equity / ax.start - 1) * 100;
+      const pos = x.pos.length ? `<div class="tm-sol-m">${x.pos.map((p) => `<span>${esc(p.coin)} ${esc(t(p.side === 'long' ? 'bot.buy' : 'bot.sell'))} ${px(p.entry)} · SL ${px(p.stop)}${isNum(p.target) ? ` · TP ${px(p.target)}` : ''}</span>`).join('<br>')}</div>` : '';
+      return `<div class="tm-sol-s"><div class="tm-sol-h"><b title="${esc(x.name)}">${esc(x.name)}</b><span>${usd(x.equity)} <i class="${cls(r)}">${ctx.pct(r)}</i></span></div>
+        <div class="tm-sol-m">${t('bot.solTrades', { n: x.n, w: x.n ? Math.round((x.wins / x.n) * 100) : 0 })}${x.halted ? ` · ${esc(x.halted)}` : ''}</div>${pos}</div>`;
+    }).join('');
+    return `<section class="tm-acct">
+      <div class="tm-ph"><span class="tm-firm tm-firm-axon">AXON</span><span class="tm-ph-t">${esc(t('bot.axonTitle'))}</span><span class="tm-ph-m">${ax.lastRun ? esc(ctx.time(ax.lastRun)) : ''}</span></div>
+      <div class="tm-eq"><b>${usd(total)}</b><span class="${cls(ret)}">${ctx.pct(ret)}</span></div>
+      <div class="tm-sol">${strat}</div>
+      <p class="tm-sol-note">${esc(t('bot.axonNote'))} <a href="/axon.html">AXON ›</a></p>
+    </section>`;
+  }
+
   /** Courbe de la valeur du compte (trades clôturés, puis valeur actuelle). */
   async function drawCurves(root) {
     const LWC = await loadLib().catch(() => null);
@@ -1163,12 +1201,13 @@ export function createBot(ctx) {
   const groupOf = (a) => (a.firm === 'FTMO' ? 'FTMO' : a.firm === 'Lucid' ? 'Lucid' : 'prop');
   function accountsHTML() {
     const accts = st.d.accounts;
-    if (st.acct !== 'all' && st.acct !== 'perso' && !(st.acct === 'sol' && st.d.sol) && !accts.some((a) => a.id === st.acct)) st.acct = 'all';
-    const cur = st.acct === 'all' ? t('bot.allAccts') : st.acct === 'perso' ? t('bot.ppTitle') : st.acct === 'sol' ? t('bot.solTitle', { v: st.d.sol.start }) : (() => { const a = accts.find((x) => x.id === st.acct); return `${a.label}`; })();
-    const n = accts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0);
+    if (st.acct !== 'all' && st.acct !== 'perso' && !(st.acct === 'sol' && st.d.sol) && !(st.acct === 'axon' && st.axon) && !accts.some((a) => a.id === st.acct)) st.acct = 'all';
+    const cur = st.acct === 'all' ? t('bot.allAccts') : st.acct === 'perso' ? t('bot.ppTitle') : st.acct === 'sol' ? t('bot.solTitle', { v: st.d.sol.start }) : st.acct === 'axon' ? t('bot.axonTitle') : (() => { const a = accts.find((x) => x.id === st.acct); return `${a.label}`; })();
+    const n = accts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.axon ? 1 : 0);
     const barH = `<div class="tm-acct-bar"><button type="button" class="tm-acct-open" data-adrawer aria-haspopup="dialog">☰ ${esc(t('bot.accounts'))} <i>${n}</i></button><span class="tm-acct-cur">${esc(cur)}</span>${st.acct !== 'all' ? `<button type="button" class="tm-acct-all" data-acct="all">${esc(t('bot.allAccts'))}</button>` : ''}</div>`;
     const shown = st.acct === 'all' ? accts : accts.filter((a) => a.id === st.acct);
     const cards = shown.map(accountHTML).join('') + (st.d.sol && (st.acct === 'all' || st.acct === 'sol') ? solHTML(st.d.sol) : '')
+      + (st.axon && (st.acct === 'all' || st.acct === 'axon') ? axonHTML(st.axon) : '')
       + (st.d.portfolio && (st.acct === 'all' || st.acct === 'perso') ? portfolioHTML(st.d.portfolio) : '');
     return barH + (cards || `<p class="tm-empty">${t('bot.noAcct')}</p>`);
   }
@@ -1198,12 +1237,17 @@ export function createBot(ctx) {
       return `<div class="tm-dgrp">Solana</div><button type="button" class="tm-drow${st.acct === 'sol' ? ' on' : ''}" data-acct="sol" aria-pressed="${st.acct === 'sol'}"><span class="tm-drow-h"><span class="tm-firm tm-firm-sol">SOL</span><b>${esc(t('bot.solTitle', { v: st.d.sol.start }))}</b><span class="tm-drow-v">${tot.toFixed(2)} € <i class="${cls(r)}">${ctx.pct(r)}</i></span></span>
         <span class="tm-drow-m">${st.d.sol.strategies.map((x) => `${esc(x.sid)} ${(x.equity || 0).toFixed(2)} €${x.open ? ' ●' : ''}`).join(' · ')}</span></button>`;
     })() : '';
+    const axon = st.axon ? (() => {
+      const tot = st.axon.strategies.reduce((s2, x) => s2 + x.equity, 0), r = (tot / (st.axon.start * st.axon.strategies.length) - 1) * 100;
+      return `<div class="tm-dgrp">AXON</div><button type="button" class="tm-drow${st.acct === 'axon' ? ' on' : ''}" data-acct="axon" aria-pressed="${st.acct === 'axon'}"><span class="tm-drow-h"><span class="tm-firm tm-firm-axon">AXON</span><b>${esc(t('bot.axonTitle'))}</b><span class="tm-drow-v">${Math.round(tot).toLocaleString(ctx.locale())} $ <i class="${cls(r)}">${ctx.pct(r)}</i></span></span>
+        <span class="tm-drow-m">${st.axon.strategies.map((x) => `${esc(x.name.split(' (')[0])} ${x.pos.length ? '●' : ''}`).join(' · ')}</span></button>`;
+    })() : '';
     const perso = st.d.portfolio ? `<div class="tm-dgrp">${esc(t('bot.ppTitle'))}</div><button type="button" class="tm-drow${st.acct === 'perso' ? ' on' : ''}" data-acct="perso"><span class="tm-drow-h"><span class="tm-firm tm-firm-perso">PERSO</span><b>${esc(t('bot.ppTitle'))}</b></span></button>` : '';
     d.innerHTML = `<div class="tm-drawer-bg" data-dclose></div>
       <div class="tm-drawer-panel" role="dialog" aria-modal="true" aria-label="${esc(t('bot.accounts'))}">
         <div class="tm-drawer-h"><b>${esc(t('bot.accounts'))}</b><button type="button" class="tm-drawer-x" data-dclose aria-label="${esc(t('bot.acctsClose'))}">✕</button></div>
-        <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0)}</span></span></button>
-        ${list}${sol}${perso}
+        <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.axon ? 1 : 0)}</span></span></button>
+        ${list}${sol}${axon}${perso}
       </div>`;
   }
 

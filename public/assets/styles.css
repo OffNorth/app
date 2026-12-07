@@ -1047,6 +1047,7 @@ body.tv .ticker { display: none; }
 .tm-sol-m { font: 11px var(--tm-mono); color: var(--tm-mut); }
 .tm-sol-note { margin: 0; padding: 6px 10px 9px; font-size: 11px; color: var(--tm-mut); }
 .tm-firm-lucid10, .tm-firm-bulenox10 { color: #d8f08a; border-color: #6a7a28; background: #1e220c; } /* comptes de comparaison top 6+4 */
+.tm-firm-axon { color: #ff7ab8; border-color: #8a2a5a; background: #2a0e1c; }
 .tm-firm-llm { color: #8fd0ff; border-color: #2a5a8a; background: #0e1c2e; }
 .tm-firm-sol { color: #d9b8ff; border-color: #5a3d8a; background: #1c1230; }
 .tm-firm-perso { color: #8fe0b8; border-color: #2a5a44; background: #0e2018; }
