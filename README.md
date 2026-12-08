@@ -41,6 +41,17 @@ Elle s'installe sur l'écran d'accueil d'un iPhone ou d'un Android.
 - **Sentiment** (En bref) : Fear & Greed des cryptos (alternative.me) et VIX : `/api/sentiment`.
 - **Carte du monde** des indices (région « Carte ») : `public/data/world.json`, généré par `scripts/worldmap.mjs` (Natural Earth, world-atlas).
 - **Filtre d'actions** (Actions → Filtre) par secteur, pays, variation, tri ; **catégories de cryptos** (Crypto → Catégories, CoinGecko : `/api/cryptocats`).
+- **Courbe des taux américains** (Indices → Taux) : rendements 3 mois, 5, 10 et 30 ans (indices CBOE via Yahoo Finance), comparés à il y a 1 mois et 1 an, écart 10 ans − 3 mois et signal d'inversion : `/api/rates`.
+- **Performances** 1 semaine / 1 mois / depuis le 1er janvier / 1 an : tableau des indices d'une région (Indices → Performances), des favoris, et ligne « 1 semaine » dans la fiche.
+- **Écran graphique → Analyses** : saisonnalité (variation moyenne de chaque mois sur 10 ans), simulateur d'investissement régulier sur les cours réels (bougies mensuelles `/api/candles?tf=1mo`) et **plan de trading** par actif (note, objectif, invalidation ; rappelé dans le ticket démo, « Utiliser comme TP / SL »).
+- **Corrélations** des favoris (Favoris → Corrélations) : variations quotidiennes sur ~90 jours.
+- **Réseau Bitcoin** (onglet Crypto) : compte à rebours estimé du halving, difficulté, frais, puissance de calcul (mempool.space) : `/api/btc`.
+- **Repères sur le graphique de trading** (actions) : détachements de dividende (Yahoo Finance) et publications de résultats (Nasdaq) : `/api/events`.
+- **Calculatrices** (En bref → Outils, et « Selon le risque » dans le ticket) : taille de position selon le % de risque, intérêts composés.
+- **Portefeuille réel** : date d'achat facultative, courbe d'évolution reconstituée sur les clôtures réelles, dividendes reçus estimés.
+- **Agents IA** (Compte → Agents IA) : 5 agents pilotés par Claude (Anthropic) gèrent chacun un compte de démonstration de 100 000 $ fictifs sur tous les marchés de l'app (Tendance, Contrarien, Macro, Crypto, Équilibré). Classement public, positions, courbe de valeur et journal des décisions avec leur explication ; comparaison avec votre compte démo faite sur l'appareil. Décisions générées par une IA, argent fictif, information et pas un conseil financier. Fonctionnement : fonction Supabase `agents` (voir `supabase/README.md`), relais en lecture `/api/agents`.
+- **Formation NAS100** (`/formation.html`, `/en/formation.html`, `/zh/formation.html` ; En bref → Outils, lien sur le graphique Nasdaq 100 et dans le lexique) : formation de @Max en 7 modules et 30 jours (bases, analyse technique, TradingView, NAS100, 3 stratégies, risque, plan et journal), traduite en anglais et en chinois, PDF original dans `public/docs/formation-nas100.pdf`. Modules repliables, progression et checklist enregistrées sur l'appareil (`marches:formation`), bouton « Copier » du script Pine, calculatrices de taille de position et d'espérance, liens vers l'app (`/?go=ndx | demo | calc | taux | indices | gloss:<terme>`). Contenu dans `scripts/formation/content_{fr,en,zh}.py`, pages générées par `python3 scripts/formation-page.py`. Chiffres datés vérifiés le 17/11/2026 (tarifs TradingView, poids ChartRow) ; caractéristiques des contrats futures reprises du document.
+- **Rappels du calendrier** (veille, 18 h) et **résumé de la semaine** (samedi, 10 h) par notification ; **bandeau défilant** des favoris ; **visite guidée** au premier lancement ; bandeau et notifications « hors ligne / connexion rétablie ».
 - **Tableau de performances** des favoris : 1 j, 1 sem., 1 mois, depuis le 1er janvier, 1 an.
 - **Tracés** sur le graphique de trading : horizontale, tendance, Fibonacci (mémorisés par actif).
 - **Test de stratégie** (RSI, croisements MM20/50 et MM50/200) sur bougies journalières, comparé à l'achat-conservation.
@@ -52,14 +63,6 @@ Elle s'installe sur l'écran d'accueil d'un iPhone ou d'un Android.
 - Bouton rafraîchir, tirer-pour-rafraîchir, rafraîchissement automatique toutes les 60 s quand l'app est visible, balayage gauche/droite entre onglets.
 - Hors ligne : la coquille de l'app et les dernières données restent en cache (service worker + localStorage), avec une bannière qui donne l'heure des données.
 - Une donnée indisponible s'affiche « n/d ». Aucune valeur n'est jamais inventée.
-- **Bot de trading** (`/bot.html`, lien « Bot de trading » dans les outils de l'accueil) : suivi du bot de paper trading
-  du dépôt `OffNorth/idk` (or et Nasdaq 100, argent fictif) — portefeuilles en direct, positions, activité, simulation sur
-  l'historique et catalogue des stratégies. La page s'ouvre aussi **dans Telegram** (mini-app, commande `/app` du bot).
-  Le bot tourne sur un autre hébergeur et sert une API en http : le site la relaie par `/api/bot` (module `api/_bot.js`,
-  servi par `api/feeds.js`), car une page https ne peut pas appeler du http. Variable Vercel **`BOT_API_URL`**
-  (ex. `http://51.75.0.1:25565`, affichée dans la console du bot au démarrage). La clé d'accès éventuelle (`?k=`, `WEB_TOKEN`
-  du bot) est vérifiée par le bot et gardée sur l'appareil (`marches:botKey`). En-têtes propres à cette page dans `vercel.json`
-  (affichage dans Telegram Web et script `telegram-web-app.js` autorisés).
 
 **Mises à jour de l'app installée** : le service worker cherche une nouvelle version à chaque retour au premier plan et toutes les 15 minutes, puis recharge l'app une fois. La version (`APP_VERSION` dans `app.js`, `VERSION` dans `sw.js`) est affichée en bas de page.
 
@@ -120,12 +123,11 @@ npm run icons        # régénère les icônes (Node, sans dépendance ; aussi l
 
 | Nom | Rôle |
 |---|---|
-| `BOT_API_URL` | Adresse de l'API du bot de trading (`http://IP:PORT`), pour la page `/bot.html`. Sans elle, la page affiche « Bot non relié ». |
 | `COINGECKO_API_KEY` | Clé « Demo » CoinGecko gratuite, utile si l'API publique limite le débit. Elle se définit dans Vercel → Project → Settings → Environment Variables, jamais dans le code. |
 
 ## Déploiement (Vercel, offre Hobby gratuite, sans carte bancaire)
 
-Vercel déploie le dossier `public/` en statique et `api/*.js` en fonctions, sans étape de build. Le plan Hobby limite un déploiement à 12 fonctions : les flux en lecture (`news`, `sentiment`, `cryptocats`, `econ`, `dividends`, `calendar`, `macro`, `search`, `quote`) sont des modules `api/_*.js` servis par une seule fonction, `api/feeds.js` ; les réécritures de `vercel.json` gardent leurs adresses `/api/<nom>` (le serveur local `scripts/dev-server.mjs` applique les mêmes). Les fichiers `api/_*.js` ne sont pas des fonctions.
+Vercel déploie le dossier `public/` en statique et `api/*.js` en fonctions, sans étape de build. Le plan Hobby limite un déploiement à 12 fonctions : les flux en lecture (`news`, `sentiment`, `cryptocats`, `econ`, `dividends`, `calendar`, `macro`, `search`, `quote`, `rates`, `events`, `btc`, `agents`) sont des modules `api/_*.js` servis par une seule fonction, `api/feeds.js` ; les réécritures de `vercel.json` gardent leurs adresses `/api/<nom>` (le serveur local `scripts/dev-server.mjs` applique les mêmes). Les fichiers `api/_*.js` ne sont pas des fonctions.
 
 1. Rendez-vous sur https://vercel.com/new et choisissez « Continue with GitHub ».
 2. Importez le dépôt `OffNorth/app`. Laissez *Framework Preset* sur **Other** et ne remplissez ni build command ni output directory.
