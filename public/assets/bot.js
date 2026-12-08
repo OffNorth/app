@@ -1247,7 +1247,7 @@ export function createBot(ctx) {
       <div class="tm-drawer-panel" role="dialog" aria-modal="true" aria-label="${esc(t('bot.accounts'))}">
         <div class="tm-drawer-h"><b>${esc(t('bot.accounts'))}</b><button type="button" class="tm-drawer-x" data-dclose aria-label="${esc(t('bot.acctsClose'))}">✕</button></div>
         <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.axon ? 1 : 0)}</span></span></button>
-        ${list}${sol}${axon}${perso}
+        ${axon}${list}${sol}${perso}
       </div>`;
   }
 
