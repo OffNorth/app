@@ -380,7 +380,7 @@ export function createBot(ctx) {
       <span class="tm-k">${t('bot.tmOpen')}</span><span class="tm-v">${allOpen().length}</span>
       <span class="tm-k">${t('bot.tmUnreal')}</span><span class="tm-v ${cls(pnl)}">${signed(pnl)}</span>
       ${st.d?.version ? `<span class="tm-k">${t('bot.tmVer')}</span><span class="tm-v">${esc(String(st.d.version).slice(0, 7))}</span>` : ''}
-      <span class="tm-sp"></span><button type="button" class="tm-tv tm-pdf" data-jumphist>🧾 ${esc(t('bot.tmTabHist'))}</button><a class="tm-tv tm-pdf" href="/docs/strategies-bot.pdf" target="_blank" rel="noopener" title="${esc(t('bot.pdf'))}">📄 PDF</a><a class="tm-tv tm-pdf" href="/docs/weekly-latest.pdf" target="_blank" rel="noopener" title="${esc(t('bot.weekly'))}">📊 ${esc(t('bot.weeklyShort'))}</a><span class="tm-sim">${t('bot.tmSim')}</span>
+      <span class="tm-sp"></span><button type="button" class="tm-tv tm-pdf" data-jumphist>🧾 ${esc(t('bot.tmTabHist'))}</button><a class="tm-tv tm-pdf" href="/docs/strategies-bot.pdf" target="_blank" rel="noopener" title="${esc(t('bot.pdf'))}">📄 PDF</a><a class="tm-tv tm-pdf" href="/docs/weekly-latest.pdf" target="_blank" rel="noopener" title="${esc(t('bot.weekly'))}">📊 ${esc(t('bot.weeklyShort'))}</a><a class="tm-tv tm-pdf" href="/memes.html" target="_blank" rel="noopener" title="${esc(t('bot.memesTitle'))}">🐸 ${esc(t('bot.memesShort'))}</a><span class="tm-sim">${t('bot.tmSim')}</span>
     </div>`;
   }
 
