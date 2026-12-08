@@ -22,16 +22,16 @@ async function pushAll(title: string, body: string) {
   if (keep.length !== p.subs.length) await put('push', { subs: keep }); return ok;
 }
 
-// ---- proximité d'un signal (ce que la stratégie attend encore) : sert à la page « santé »
+// ---- proximité d'un signal : ne liste que les cryptos qui peuvent VRAIMENT déclencher (d = distance, max = seuil d'affichage)
 function proximity(id: string, c: any[], px: number) {
   const cl = c.slice(0, -1); if (cl.length < 260) return null; const n = cl.length - 1, k = cl[n].close;
-  if (id === 'mom30') { const r = k / cl[n - 180].close - 1; return { d: 0.1 - Math.abs(r), note: `rendement 30 j ${(r * 100).toFixed(1)} % (seuil ±10 %)` }; }
-  if (id === 'donchian') { const w = cl.slice(n - 240, n), hi = Math.max(...w.map((x: any) => x.high)), lo = Math.min(...w.map((x: any) => x.low)), up = (hi - k) / k, dn = (k - lo) / k; return up < dn ? { d: up, note: `à ${(up * 100).toFixed(1)} % du plus haut 40 j` } : { d: dn, note: `à ${(dn * 100).toFixed(1)} % du plus bas 40 j` }; }
-  if (id === 'ema200') { const e = ema(cl.map((x: any) => x.close), 50)[n]; return e ? { d: Math.abs(k - e) / k, note: `à ${(Math.abs(k - e) / k * 100).toFixed(1)} % de l'EMA50` } : null; }
+  if (id === 'mom30') { const r = k / cl[n - 180].close - 1, a = Math.abs(r); if (a >= 0.1) return null; return { d: 0.1 - a, max: 0.05, note: `rendement 30 j ${(r * 100).toFixed(1)} % : il manque ${((0.1 - a) * 100).toFixed(1)} point(s) pour franchir ±10 %` }; }
+  if (id === 'donchian') { const w = cl.slice(n - 240, n), hi = Math.max(...w.map((x: any) => x.high)), lo = Math.min(...w.map((x: any) => x.low)), up = (hi - k) / k, dn = (k - lo) / k; if (up < 0 || dn < 0) return null; return up < dn ? { d: up, max: 0.03, note: `à ${(up * 100).toFixed(1)} % du plus haut 40 j (cassure haussière)` } : { d: dn, max: 0.03, note: `à ${(dn * 100).toFixed(1)} % du plus bas 40 j (cassure baissière)` }; }
+  if (id === 'ema200') { const v = cl.map((x: any) => x.close), e50 = ema(v, 50)[n], e200 = ema(v, 200)[n]; if (!e50 || !e200) return null; const long = e50 > e200; if (long ? k > e50 : k < e50) return null; const d = Math.abs(k - e50) / k; return { d, max: 0.03, note: `${long ? 'tendance haussière' : 'tendance baissière'} : attend une ${long ? 'reprise' : 'rechute'} de l'EMA50 (à ${(d * 100).toFixed(1)} %)` }; }
   return null;
 }
 function proximityDaily(id: string, c: any[]) {
-  const cl = c.slice(0, -1); if (cl.length < 70 || id !== 'ema2050d') return null; const v = cl.map((x: any) => x.close), n = v.length - 1, e20 = ema(v, 20)[n], e50 = ema(v, 50)[n]; if (!e20 || !e50) return null; const g = Math.abs(e20 - e50) / v[n]; return { d: g, note: `EMA20/EMA50 écartées de ${(g * 100).toFixed(1)} %` };
+  const cl = c.slice(0, -1); if (cl.length < 70 || id !== 'ema2050d') return null; const v = cl.map((x: any) => x.close), n = v.length - 1, e20 = ema(v, 20)[n], e50 = ema(v, 50)[n]; if (!e20 || !e50) return null; const g = Math.abs(e20 - e50) / v[n]; return { d: g, max: 0.03, note: `EMA20/EMA50 écartées de ${(g * 100).toFixed(1)} % (croisement possible)` };
 }
 
 async function tick(st: any) {
@@ -53,7 +53,7 @@ async function tick(st: any) {
       for (const s of STRATS) {
         const c = cs[s.tf]; if (!c) continue; const b = books[s.id];
         for (const p of [...b.s.pos]) if (p.coin === coin) { const why = exitCheck(s.id, c, p.side); if (why) { const r = b.close(p, px, `signal : ${why}`, now, marks); log(`SORTIE [${s.name}] ${coin} ${p.side} @ ${r.exit.toPrecision(6)} — ${r.reason} · P&L ${r.pnl.toFixed(0)} $`, true); } }
-        const near = s.tf === '4h' ? proximity(s.id, c, px) : proximityDaily(s.id, c); if (near && !b.s.pos.some((p: any) => p.coin === coin)) (s.tf === '4h' ? w4 : w1).push({ coin, strat: s.name, d: near.d, note: near.note });
+        const near = s.tf === '4h' ? proximity(s.id, c, px) : proximityDaily(s.id, c); if (near && near.d <= near.max && !b.s.pos.some((p: any) => p.coin === coin)) (s.tf === '4h' ? w4 : w1).push({ coin, strat: s.name, d: near.d / near.max, note: near.note });
         if (!b.canOpen(coin, now, marks).ok) continue;
         const sig = s.fn(c, { price: px }, CFG);
         if (sig.side) { const p = b.open({ coin, side: sig.side, entry: sig.entry, stop: sig.stop, target: sig.target, now, why: sig.why, strat: s.id, trail: sig.trail, maxHoldSec: sig.maxHoldSec }, marks); if (p) log(`ENTRÉE [${s.name}] ${coin} ${p.side.toUpperCase()} @ ${p.entry.toPrecision(6)} · stop ${p.stop.toPrecision(6)} · ${sig.why.join(' ; ')}`, true); }
