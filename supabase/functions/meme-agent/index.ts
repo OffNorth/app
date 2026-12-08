@@ -1,5 +1,5 @@
 // MEME — agent papier memecoins Solana (argent FICTIF uniquement : aucune clé de portefeuille, aucun ordre réel).
-// Données publiques GeckoTerminal. Chaque stratégie part de 100 € ; si elle tombe à 0, on rajoute 100 € (affiché « X € sur Y € »).
+// Données publiques DexScreener (prix, fiches, profils) + GeckoTerminal (nouveaux pools, part du dev, acheteurs distincts). Chaque stratégie part de 100 € ; si elle tombe à 0, on rajoute 100 € (affiché « X € sur Y € »).
 import Anthropic from 'npm:@anthropic-ai/sdk@1.6.0';
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const H = { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' };
@@ -26,6 +26,30 @@ async function gt(path: string, retry = true): Promise<any> {
   if (r.status === 429) { if (retry) { await wait(8000); return gt(path, false); } throw new Error('limite GeckoTerminal (429)'); }
   if (!r.ok) throw new Error(`GeckoTerminal HTTP ${r.status}`); return r.json();
 }
+// DexScreener : sans clé, jusqu'à 300 requêtes/min pour les paires (60/min pour les profils)
+const DS = 'https://api.dexscreener.com';
+let dsCalls = 0;
+async function ds(path: string): Promise<any> {
+  dsCalls++; const r = await fetch(`${DS}${path}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error(`DexScreener HTTP ${r.status}`); return r.json();
+}
+/** Meilleure paire (la plus liquide) de chaque token, par lots de 30. */
+async function dsPairs(tokens: string[]) {
+  const out: Record<string, any> = {};
+  for (let i = 0; i < tokens.length; i += 30) {
+    const j = await ds(`/tokens/v1/solana/${tokens.slice(i, i + 30).join(',')}`);
+    for (const p of (Array.isArray(j) ? j : j?.pairs || [])) { const a = p.baseToken?.address; if (!a) continue; if (!out[a] || (+p.liquidity?.usd || 0) > (+out[a].liquidity?.usd || 0)) out[a] = p; }
+  }
+  return out;
+}
+/** Mêmes champs que feats() ; DexScreener ne donne pas les acheteurs distincts (null). reserve > 0 = encore sur la courbe pump.fun. */
+function dsFeats(p: any) {
+  const t = p.txns || {}, v = p.volume || {};
+  return { fdv: +(p.fdv || p.marketCap || 0), reserve: p.dexId === 'pumpfun' ? Math.max(1, +(p.liquidity?.usd || 0)) : 0, ageMin: (Date.now() - (p.pairCreatedAt || Date.now())) / 60e3,
+    buys5: t.m5?.buys || 0, sells5: t.m5?.sells || 0, buyers5: null, sellers5: null, buyers1h: null, vol5: +(v.m5 || 0), vol1h: +(v.h1 || 0), ch5: +(p.priceChange?.m5 || 0) };
+}
+const dsSocial = (p: any) => { const so = p?.info?.socials || [], w = p?.info?.websites || [];
+  return { twitter: so.find((x: any) => x.type === 'twitter')?.url || null, telegram: so.find((x: any) => x.type === 'telegram')?.url || null, sites: w.map((x: any) => x.url).filter(Boolean).slice(0, 3) }; };
 // ---- IA narrative (Claude) : décisions + mémoire de leçons ----
 // Fournisseur : NVIDIA (API gratuite build.nvidia.com, secret NVIDIA_API_KEY) en priorité, sinon Anthropic (ANTHROPIC_API_KEY).
 const NV_KEY = () => Deno.env.get('NVIDIA_API_KEY') || '';
@@ -38,15 +62,30 @@ const LLM_PER_RUN = 2, LESSON_EVERY = 8;
 const anth = () => { if (NV_KEY()) return { nvidia: true } as any; const k = Deno.env.get('ANTHROPIC_API_KEY'); return k ? new Anthropic({ apiKey: k }) : null; };
 // extrait le premier objet JSON d'une réponse texte (certains modèles ajoutent du raisonnement <think> ou des ```)
 function firstJson(t: string) { t = t.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, ''); const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('pas de JSON dans la réponse'); return JSON.parse(t.slice(a, b + 1)); }
+// Nemotron « réfléchit » par défaut : sans réglage, la réflexion épuise la limite et le contenu revient vide.
+// Comme le bot crypto : réflexion coupée (/no_think + chat_template_kwargs), et un 2e essai plus large si la réponse est vide.
 async function askNvidia(L: any, schema: any, user: string, maxTok: number) {
-  const r = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', { method: 'POST', signal: AbortSignal.timeout(45000),
-    headers: { Authorization: `Bearer ${NV_KEY()}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ model: MODEL_(), temperature: 0.3, max_tokens: maxTok, stream: false, messages: [{ role: 'system', content: SYS },
-      { role: 'user', content: `${user}\n\nRéponds avec UN SEUL objet JSON valide, sans texte autour, qui respecte ce schéma : ${JSON.stringify(schema)}` }] }) });
-  L.calls++;
-  if (!r.ok) throw new Error(`NVIDIA HTTP ${r.status} ${(await r.text()).slice(0, 120)}`);
-  const j = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error('réponse vide (NVIDIA)');
-  return firstJson(t);
+  const part = (v: any) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map((x: any) => (typeof x === 'string' ? x : x?.text || '')).join('') : '');
+  const call = async (noThink: boolean, tok: number) => {
+    const sys = `/no_think\n${SYS}\nRéponds DIRECTEMENT : pas de réflexion à voix haute, aucun texte avant ou après le JSON.`;
+    const body: any = { model: MODEL_(), temperature: 0.3, max_tokens: tok, stream: false, messages: [{ role: 'system', content: sys },
+      { role: 'user', content: `${user}\n\nRéponds avec UN SEUL objet JSON valide, sans texte autour, qui respecte ce schéma : ${JSON.stringify(schema)}` }] };
+    if (noThink) body.chat_template_kwargs = { enable_thinking: false, thinking: false };
+    const r = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', { method: 'POST', signal: AbortSignal.timeout(40000),
+      headers: { Authorization: `Bearer ${NV_KEY()}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+    L.calls++; return r;
+  };
+  let lastFinish = '?';
+  for (const tok of [maxTok, Math.max(maxTok * 2, 3000)]) {
+    let r = await call(true, tok);
+    if (r.status === 400 || r.status === 422) r = await call(false, tok); // modèle qui refuse l'option
+    if (!r.ok) throw new Error(`NVIDIA HTTP ${r.status} ${(await r.text()).slice(0, 120)}`);
+    const j = await r.json(); const ch = j.choices?.[0], m = ch?.message || {};
+    lastFinish = ch?.finish_reason || '?';
+    const t = part(m.content).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/i, '').trim();
+    if (t && t.includes('{')) return firstJson(t);
+  }
+  throw new Error(`réponse vide (NVIDIA, fin : ${lastFinish})`);
 }
 const DECIDE = { type: 'object', additionalProperties: false, required: ['score', 'buy', 'narrative', 'reasons'], properties: {
   score: { type: 'integer', description: 'probabilité estimée (0-100) que le token fasse ×1,5 avant −35 % dans les 2 h' },
@@ -62,8 +101,8 @@ Réponds uniquement avec le JSON demandé.`;
 const costOf = (u: any) => { const [i, o] = PRICE[MODEL_()] || PRICE['claude-opus-5-5']; return ((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.1) * i / 1e6 + (u.output_tokens || 0) * o / 1e6; };
 function llmState(st: any) { const L = (st.llm ||= { lessons: [], version: 0, memory: [], shadow: [], sinceLesson: 0, day: '', spent: 0, calls: 0, totalUsd: 0 });
   const d = new Date().toISOString().slice(0, 10); if (L.day !== d) { L.day = d; L.spent = 0; L.calls = 0; } return L; }
-const cardOf = (sym: string, name: string, f: any, info: any) => ({ symbole: sym, nom: name, description: (info?.description || '').slice(0, 600) || null,
-  twitter: info?.twitter_handle || null, telegram: info?.telegram_handle || null, sites: (info?.websites || []).slice(0, 3),
+const cardOf = (sym: string, name: string, f: any, info: any, x: any = {}) => ({ symbole: sym, nom: name, description: (x.desc || info?.description || '').slice(0, 600) || null,
+  twitter: info?.twitter_handle || x.twitter || null, telegram: info?.telegram_handle || x.telegram || null, sites: (x.sites?.length ? x.sites : (info?.websites || [])).slice(0, 3), fiche_dexscreener_payee: !!x.profile,
   mcap_k$: +(f.fdv / 1e3).toFixed(1), age_min: Math.round(f.ageMin), achats_5min: f.buys5, ventes_5min: f.sells5, acheteurs_5min: f.buyers5, vendeurs_5min: f.sellers5,
   acheteurs_1h: f.buyers1h, volume_5min_$: Math.round(f.vol5), volume_1h_$: Math.round(f.vol1h), variation_5min_pct: f.ch5,
   part_dev_pct: info?.developer_holding_percentage ?? null, score_geckoterminal: info?.gt_score ?? null, mint_autorise: info?.mint_authority ?? null, gel_autorise: info?.freeze_authority ?? null });
@@ -121,8 +160,11 @@ async function tick(st: any) {
   const L = llmState(st); st.books.llm ||= { cash: REFILL, deposited: REFILL, pos: [], closed: [], refills: 0 };
   const open = [...new Set([...Object.values(st.books).flatMap((b: any) => b.pos.map((p: any) => p.token)), ...L.shadow.map((x: any) => x.token)])];
   const px: Record<string, number> = {};
-  for (let i = 0; i < open.length; i += 30) {
-    try { const j = await gt(`/tokens/multi/${open.slice(i, i + 30).join(',')}`); for (const t of j.data || []) { const f = +t.attributes.fdv_usd; if (f > 0) px[t.attributes.address] = f; } } catch (e) { err(`prix : ${(e as Error).message}`); }
+  dsCalls = 0;
+  try { const m = await dsPairs(open); for (const [a, p] of Object.entries(m)) { const f = +((p as any).fdv || (p as any).marketCap || 0); if (f > 0) px[a] = f; } } catch (e) { err(`prix DexScreener : ${(e as Error).message}`); }
+  const miss = open.filter((t) => !(px[t] > 0)); // secours GeckoTerminal pour les tokens absents de DexScreener
+  for (let i = 0; i < miss.length; i += 30) {
+    try { const j = await gt(`/tokens/multi/${miss.slice(i, i + 30).join(',')}`); for (const t of j.data || []) { const f = +t.attributes.fdv_usd; if (f > 0) px[t.attributes.address] = f; } } catch (e) { err(`prix : ${(e as Error).message}`); }
   }
   // 2) sorties : objectif ×1,5, stop −35 %, 2 h maximum
   for (const s of STRATS) { const b = st.books[s.id];
@@ -146,9 +188,18 @@ async function tick(st: any) {
   for (const path of ['/new_pools?page=1', '/dexes/pump-fun/pools?page=1&sort=h24_tx_count_desc', '/dexes/pump-fun/pools?page=2&sort=h24_tx_count_desc']) {
     try { const j = await gt(path); for (const p of j.data || []) if (p.relationships?.dex?.data?.id === 'pump-fun') pools.set(p.attributes.address, p); } catch (e) { err(`détection : ${(e as Error).message}`); }
   }
+  // profils DexScreener récents (fiche remplie par le créateur : description, liens) : mémorisés 6 h, servent aussi de 2e source de détection
+  st.profiles ||= {};
+  try { const pr = await ds('/token-profiles/latest/v1'); for (const x of (Array.isArray(pr) ? pr : [])) if (x.chainId === 'solana' && x.tokenAddress && !st.profiles[x.tokenAddress]) st.profiles[x.tokenAddress] = { t: now, desc: String(x.description || '').slice(0, 600), links: (x.links || []).map((l: any) => ({ type: String(l.type || l.label || 'site').slice(0, 20), url: String(l.url || '').slice(0, 160) })).slice(0, 5) }; } catch (e) { err(`profils DexScreener : ${(e as Error).message}`); }
+  for (const [k, v] of Object.entries(st.profiles)) if (now - (v as any).t > 6 * 3600e3) delete st.profiles[k];
+  const entries: any[] = [...pools.values()].map((p) => ({ f: feats(p), token: p.relationships.base_token.data.id.replace(/^solana_/, ''), sym: (p.attributes.name || '').split(' / ')[0].slice(0, 24), pool: p.attributes.address, src: 'gt' }));
+  const gtTok = new Set(entries.map((e) => e.token));
+  const extra = Object.entries(st.profiles).filter(([a, v]: any) => now - v.t < 3 * 3600e3 && !gtTok.has(a) && !(st.seen[a]?.s10 && st.seen[a]?.s15)).map(([a]) => a).slice(0, 30);
+  const dsInfo: Record<string, any> = {};
+  if (extra.length) { try { const m = await dsPairs(extra); for (const [a, p] of Object.entries(m) as any) { dsInfo[a] = p; if (p.dexId === 'pumpfun') entries.push({ f: dsFeats(p), token: a, sym: String(p.baseToken?.symbol || '').slice(0, 24), pool: p.pairAddress, src: 'ds' }); } } catch (e) { err(`paires DexScreener : ${(e as Error).message}`); } }
   let infoCalls = 0; const llmCands: any[] = [];
-  for (const p of pools.values()) {
-    const f = feats(p), token = p.relationships.base_token.data.id.replace(/^solana_/, ''), sym = (p.attributes.name || '').split(' / ')[0].slice(0, 24);
+  for (const e of entries) {
+    const { f, token, sym } = e;
     if (!(f.reserve > 0) || f.ageMin * 60e3 > MAX_AGE || f.fdv < 10e3) continue;
     const seen = st.seen[token] || (st.seen[token] = { t: now }); const hits: string[] = [];
     if (!seen.s10 && f.fdv < 20e3) { seen.s10 = now; hits.push('10'); }
@@ -158,7 +209,7 @@ async function tick(st: any) {
     let info: any = null;
     if (hits.includes('10') && infoCalls < 5) { try { infoCalls++; info = (await gt(`/tokens/${token}/info`)).data?.attributes; } catch (e) { err(`infos ${sym} : ${(e as Error).message}`); } }
     const score = info ? aiScore(f, info) : null, dev = info ? +(info.developer_holding_percentage ?? 99) : null;
-    if (hits.includes('10') && info) llmCands.push({ p, f, token, sym, info });
+    if (hits.includes('10')) llmCands.push({ e, f, token, sym, info });
     const want: Record<string, boolean> = {
       all10: hits.includes('10'), all15: hits.includes('15'),
       filt10: hits.includes('10') && info != null && dev! < 5 && f.buyers5 >= 25 && f.buys5 > f.sells5 && f.ageMin <= 60 && info.is_honeypot !== 'yes',
@@ -168,7 +219,7 @@ async function tick(st: any) {
       if (b.pos.length >= MAX_OPEN || b.pos.some((x: any) => x.token === token)) continue;
       if (b.cash < STAKE) { if (b.pos.length) continue; b.cash += REFILL; b.deposited += REFILL; b.refills++; log(`RECHARGE [${s.name}] +${REFILL} € (total déposé ${b.deposited} €)`); }
       const stake = STAKE; b.cash -= stake;
-      b.pos.push({ token, pool: p.attributes.address, sym, t: now, stake, fdv0: f.fdv / (1 - COST), lastFdv: f.fdv, maxFdv: f.fdv, score, feats: { ...f, dev, soc: info ? [info.twitter_handle, info.telegram_handle, (info.websites || []).length || null].filter(Boolean).length : null, gt: info?.gt_score ?? null } });
+      b.pos.push({ token, pool: e.pool, src: e.src, sym, t: now, stake, fdv0: f.fdv / (1 - COST), lastFdv: f.fdv, maxFdv: f.fdv, score, feats: { ...f, dev, soc: info ? [info.twitter_handle, info.telegram_handle, (info.websites || []).length || null].filter(Boolean).length : null, gt: info?.gt_score ?? null } });
       log(`ACHAT [${s.name}] ${sym} à ${(f.fdv / 1e3).toFixed(1)} k$${score != null ? ` · score ${score}` : ''}`);
     }
   }
@@ -177,8 +228,10 @@ async function tick(st: any) {
   if (c && llmCands.length && L.spent < DAILY_USD && L.calls < DAILY_CALLS) {
     const trend = [...pools.values()].sort((a, b) => (b.attributes.transactions?.h1?.buys || 0) - (a.attributes.transactions?.h1?.buys || 0)).slice(0, 15)
       .map((p) => `${(p.attributes.name || '').split(' / ')[0]} (${(+p.attributes.fdv_usd / 1e3).toFixed(0)} k$)`).join(', ');
-    const picked = llmCands.slice(0, LLM_PER_RUN);
-    const res = await Promise.all(picked.map(async (k) => { const card = cardOf(k.sym, (k.info?.name || k.sym), k.f, k.info);
+    const picked = [...llmCands.filter((k) => st.profiles[k.token]), ...llmCands.filter((k) => !st.profiles[k.token])].slice(0, LLM_PER_RUN); // d'abord les tokens avec une fiche DexScreener
+    const need = picked.map((k) => k.token).filter((t) => !dsInfo[t]);
+    if (need.length) { try { Object.assign(dsInfo, await dsPairs(need)); } catch (e) { err(`fiches DexScreener : ${(e as Error).message}`); } }
+    const res = await Promise.all(picked.map(async (k) => { const pr = st.profiles[k.token]; const card = cardOf(k.sym, (k.info?.name || dsInfo[k.token]?.baseToken?.name || k.sym), k.f, k.info, { ...dsSocial(dsInfo[k.token]), desc: pr?.desc, profile: !!pr });
       try { return { k, card, d: await decide(c, L, card, trend) }; } catch (e) { err(`IA ${k.sym} : ${(e as Error).message}`); return null; } }));
     const b = st.books.llm;
     for (const r of res) { if (!r) continue; const { k, card, d } = r;
@@ -188,7 +241,7 @@ async function tick(st: any) {
       if (b.pos.length >= MAX_OPEN) continue;
       if (b.cash < STAKE) { if (b.pos.length) continue; b.cash += REFILL; b.deposited += REFILL; b.refills++; log(`RECHARGE [IA narrative] +${REFILL} € (total déposé ${b.deposited} €)`); }
       b.cash -= STAKE;
-      b.pos.push({ token: k.token, pool: k.p.attributes.address, sym: k.sym, t: now, stake: STAKE, fdv0: k.f.fdv / (1 - COST), lastFdv: k.f.fdv, maxFdv: k.f.fdv, score: d.score, reason: d.reasons, narrative: d.narrative, feats: card });
+      b.pos.push({ token: k.token, pool: k.e.pool, src: k.e.src, sym: k.sym, t: now, stake: STAKE, fdv0: k.f.fdv / (1 - COST), lastFdv: k.f.fdv, maxFdv: k.f.fdv, score: d.score, reason: d.reasons, narrative: d.narrative, feats: card });
       log(`ACHAT [IA narrative] ${k.sym} à ${(k.f.fdv / 1e3).toFixed(1)} k$ · ${d.score}/100 — ${d.reasons}`);
     }
   } else if (c && llmCands.length) L.skippedBudget = (L.skippedBudget || 0) + llmCands.length;
@@ -198,8 +251,8 @@ async function tick(st: any) {
   }
   // nettoyage de la mémoire des tokens vus (> 6 h)
   for (const [k, v] of Object.entries(st.seen)) if (now - (v as any).t > 6 * 3600e3) delete st.seen[k];
-  st.lastRun = now; st.health.lastOk = now; st.health.calls = calls; st.px = px;
-  return { ok: true, calls, pools: pools.size };
+  st.lastRun = now; st.health.lastOk = now; st.health.calls = calls; st.health.dsCalls = dsCalls; st.px = px;
+  return { ok: true, calls, dsCalls, pools: pools.size, dsExtra: entries.length - pools.size };
 }
 
 Deno.serve(async (req: Request) => {
