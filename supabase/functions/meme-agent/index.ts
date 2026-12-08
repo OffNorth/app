@@ -30,7 +30,7 @@ async function gt(path: string, retry = true): Promise<any> {
 // Fournisseur : NVIDIA (API gratuite build.nvidia.com, secret NVIDIA_API_KEY) en priorité, sinon Anthropic (ANTHROPIC_API_KEY).
 const NV_KEY = () => Deno.env.get('NVIDIA_API_KEY') || '';
 const PROVIDER = () => (NV_KEY() ? 'nvidia' : 'anthropic');
-const MODEL_ = () => Deno.env.get('MEME_LLM_MODEL') || (PROVIDER() === 'nvidia' ? 'mistralai/mistral-large-4-1t-a52b' : 'claude-opus-5-5');
+const MODEL_ = () => Deno.env.get('MEME_LLM_MODEL') || (PROVIDER() === 'nvidia' ? 'nvidia/nemotron-3.5-lightning-30b-a3b' : 'claude-opus-5-5');
 const DAILY_CALLS = (() => { const v = Number(Deno.env.get('MEME_LLM_DAILY_CALLS')); return Number.isFinite(v) && v >= 0 ? v : 400; })();
 const DAILY_USD = (() => { const v = Number(Deno.env.get('MEME_LLM_DAILY_USD')); return Number.isFinite(v) && v >= 0 ? v : 2; })();
 const PRICE: Record<string, [number, number]> = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] };
