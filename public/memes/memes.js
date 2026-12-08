@@ -23,12 +23,13 @@ function card(b) {
 
 function brain(L) {
   if (!L) return '';
-  const st = L.enabled ? `🟢 actif · modèle ${esc(L.model)} · ${L.callsToday} appels aujourd'hui · ${L.spentToday.toFixed(2).replace('.', ',')} $ sur ${L.dailyUsd} $ de budget/jour (total ${L.totalUsd.toFixed(2).replace('.', ',')} $)`
-    : '⏸️ en attente de la clé API Anthropic (secret ANTHROPIC_API_KEY de la fonction) : rien n\'est décidé tant qu\'elle manque';
+  const st = !L.enabled ? '⏸️ en attente de la clé API (secret NVIDIA_API_KEY de la fonction, gratuite sur build.nvidia.com) : rien n\'est décidé tant qu\'elle manque'
+    : L.provider === 'nvidia' ? `🟢 actif · NVIDIA (gratuit) · modèle ${esc(L.model)} · ${L.callsToday} appels aujourd'hui sur ${L.dailyCalls} max`
+    : `🟢 actif · modèle ${esc(L.model)} · ${L.callsToday} appels aujourd'hui · ${L.spentToday.toFixed(2).replace('.', ',')} $ sur ${L.dailyUsd} $ de budget/jour`;
   const les = L.lessons.length ? `<ol>${L.lessons.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : `<div class="empty">Pas encore de leçons : il en écrit après ${L.every} décisions dont on connaît la suite (${L.sinceLesson}/${L.every}).</div>`;
   const res = (m) => m == null ? '<span class="muted">en cours</span>' : m >= 2 ? '<b class="up">×2</b>' : m <= 0.65 ? '<b class="dn">stop</b>' : `×${m.toFixed(2)}`;
   const dec = L.decisions.length ? `<table><tr><th>Token</th><th>Décision</th><th class="r">Note</th><th>Suite</th></tr>${L.decisions.map((d) => `<tr><td>${link(d)}<div class="why">${esc(d.narrative)} — ${esc(d.reasons)}</div></td><td>${d.buy ? '✅ achat' : '✋ refus'}</td><td class="r">${d.score}</td><td>${res(d.mult)}</td></tr>`).join('')}</table>` : '<div class="empty">Aucune décision pour l\'instant</div>';
-  return `<h2>🧠 IA narrative (Claude) — ce qu'elle a appris</h2><p class="d">${st}</p>
+  return `<h2>🧠 IA narrative — ce qu'elle a appris</h2><p class="d">${st}</p>
     <p class="d">Chaque token jugé (acheté ou refusé) est suivi avec les mêmes règles de sortie : un refus qui fait ×2 = occasion manquée, un achat au stop = erreur. ${L.known} décisions connues, ${L.pending} en cours.</p>
     <div class="sec">Leçons v${L.version}${L.lessonAt ? ` · ${hm(L.lessonAt)}` : ''}</div>${les}<div class="sec">Dernières décisions</div>${dec}`;
 }
