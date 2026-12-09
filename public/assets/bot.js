@@ -696,7 +696,7 @@ export function createBot(ctx) {
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
     const phase = a.phase === 'funded' ? t('bot.funded') : `${esc(trProgram(a.program))} · ${t('bot.attempt', { n: a.attempt })}`;
     const row = (k, v, extra = '') => `<div class="tm-kv"><span>${k}</span><b>${v}</b>${extra}</div>`;
-    if (a.id === 'llm' || a.id === 'llmstocks') { // test paper du trader LLM (crypto) et de l'IA bourse : pas d'objectif ni de perte max, juste le solde et les trades
+    if (a.id === 'llm' || (a.id === 'llmstocks' && !isNum(a.target))) { // test paper du trader LLM (crypto) ; l'IA bourse a ses règles façon Lucid (carte normale + journal) : pas d'objectif ni de perte max, juste le solde et les trades
       const cl = a.closed, w = cl.filter((x) => x.pnl > 0).length;
       return `<section class="tm-acct">
       <div class="tm-ph">${firm(a)}<span class="tm-ph-t">${esc(a.label)}</span><span class="tm-ph-m">${esc(t('bx.llmPaper'))}${a.enabled ? '' : ` · ${esc(t('bx.llmOff'))}`}</span></div>
@@ -733,6 +733,7 @@ export function createBot(ctx) {
     : row(t('bot.tmDays'), `${a.days} / ${a.minDays}`, a.bestDayPct ? `<em>${t('bot.tmBest', { p: a.bestDayPct })}</em>` : '')}
       </div>
       <div class="tm-curve" data-curve="${esc(a.id)}"></div>
+      ${a.ai ? llmJournal(a.closed) : ''}
     </section>`;
   }
 
