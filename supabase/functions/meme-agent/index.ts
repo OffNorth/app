@@ -59,7 +59,9 @@ const DAILY_CALLS = (() => { const v = Number(Deno.env.get('MEME_LLM_DAILY_CALLS
 const DAILY_USD = (() => { const v = Number(Deno.env.get('MEME_LLM_DAILY_USD')); return Number.isFinite(v) && v >= 0 ? v : 2; })();
 const PRICE: Record<string, [number, number]> = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] };
 const LLM_PER_RUN = 2, LESSON_EVERY = 8;
-const anth = () => { if (NV_KEY()) return { nvidia: true } as any; const k = Deno.env.get('ANTHROPIC_API_KEY'); return k ? new Anthropic({ apiKey: k }) : null; };
+// 09/12/2026 : IA narrative coupée à la demande du propriétaire (inutile sur les memecoins) ; MEME_LLM=1 pour la rallumer. Les 4 autres comptes continuent.
+const LLM_ON = () => Deno.env.get('MEME_LLM') === '1';
+const anth = () => { if (!LLM_ON()) return null; if (NV_KEY()) return { nvidia: true } as any; const k = Deno.env.get('ANTHROPIC_API_KEY'); return k ? new Anthropic({ apiKey: k }) : null; };
 // extrait le premier objet JSON d'une réponse texte (certains modèles ajoutent du raisonnement <think> ou des ```)
 function firstJson(t: string) { t = t.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, ''); const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('pas de JSON dans la réponse'); return JSON.parse(t.slice(a, b + 1)); }
 // Nemotron « réfléchit » par défaut : sans réglage, la réflexion épuise la limite et le contenu revient vide.
@@ -265,7 +267,7 @@ Deno.serve(async (req: Request) => {
       return [s.id, { ...s, cash: b.cash, deposited: b.deposited, refills: b.refills, equity: equity(b, px), pos: b.pos.map((p: any) => ({ sym: p.sym, token: p.token, t: p.t, stake: p.stake, fdv0: p.fdv0, now: p.lastFdv, score: p.score, reason: p.reason })),
         closed: c.slice(0, 40).map((x: any) => ({ sym: x.sym, token: x.token, t: x.t, exitT: x.exitT, mult: x.mult, pnl: x.pnl, why: x.why, fdv0: x.fdv0, maxFdv: x.maxFdv, score: x.score, reason: x.reason })),
         n: c.length, wins: w, pnl: c.reduce((t: number, x: any) => t + x.pnl, 0) }]; }));
-    return new Response(JSON.stringify({ startedAt: st.startedAt, lastRun: st.lastRun, books, log: st.log.slice(0, 60), health: st.health, llm: { enabled: !!(NV_KEY() || Deno.env.get('ANTHROPIC_API_KEY')), provider: PROVIDER(), model: MODEL_(), dailyCalls: DAILY_CALLS, lessons: L.lessons, version: L.version, lessonAt: L.lessonAt || null, known: L.memory.length, pending: L.shadow.length, sinceLesson: L.sinceLesson, every: LESSON_EVERY, spentToday: L.spent, dailyUsd: DAILY_USD, callsToday: L.calls, totalUsd: L.totalUsd || 0,
+    return new Response(JSON.stringify({ startedAt: st.startedAt, lastRun: st.lastRun, books, log: st.log.slice(0, 60), health: st.health, llm: { enabled: LLM_ON() && !!(NV_KEY() || Deno.env.get('ANTHROPIC_API_KEY')), provider: PROVIDER(), model: MODEL_(), dailyCalls: DAILY_CALLS, lessons: L.lessons, version: L.version, lessonAt: L.lessonAt || null, known: L.memory.length, pending: L.shadow.length, sinceLesson: L.sinceLesson, every: LESSON_EVERY, spentToday: L.spent, dailyUsd: DAILY_USD, callsToday: L.calls, totalUsd: L.totalUsd || 0,
       decisions: [...L.shadow.slice(-8).reverse().map((x: any) => ({ sym: x.sym, token: x.token, t: x.t, ...x.decision, mult: null })), ...L.memory.slice(0, 12).map((x: any) => ({ sym: x.sym, token: x.token, t: x.t, ...x.decision, mult: x.mult }))] }, detected: st.stats?.detected || 0, rules: { stake: STAKE, refill: REFILL, costPct: COST * 100, tp: TP, sl: Math.round((1 - SL) * 100), maxHoldMin: MAX_HOLD / 60e3 } }), { headers: CORS });
   } catch (e) { return new Response(JSON.stringify({ error: String((e as Error).message || e) }), { status: 500, headers: CORS }); }
 });

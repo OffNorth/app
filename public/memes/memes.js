@@ -24,7 +24,7 @@ function card(b) {
 function brain(L, tp = 1.5) {
   const tpx = String(tp).replace('.', ',');
   if (!L) return '';
-  const st = !L.enabled ? '⏸️ en attente de la clé API (secret NVIDIA_API_KEY de la fonction, gratuite sur build.nvidia.com) : rien n\'est décidé tant qu\'elle manque'
+  const st = !L.enabled ? '⏸️ IA coupée le 9 décembre (elle n\'apportait rien sur les memecoins) : ses décisions et ses leçons restent visibles ci-dessous'
     : L.provider === 'nvidia' ? `🟢 actif · NVIDIA (gratuit) · modèle ${esc(L.model)} · ${L.callsToday} appels aujourd'hui sur ${L.dailyCalls} max`
     : `🟢 actif · modèle ${esc(L.model)} · ${L.callsToday} appels aujourd'hui · ${L.spentToday.toFixed(2).replace('.', ',')} $ sur ${L.dailyUsd} $ de budget/jour`;
   const les = L.lessons.length ? `<ol>${L.lessons.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : `<div class="empty">Pas encore de leçons : il en écrit après ${L.every} décisions dont on connaît la suite (${L.sinceLesson}/${L.every}).</div>`;
