@@ -1064,7 +1064,7 @@ body.tv .ticker { display: none; }
 .tm-bar { grid-column: 1 / -1; display: block; height: 3px; background: var(--tm-bg2); }
 .tm-bar i { display: block; height: 100%; background: var(--tm-up); }
 .tm-bar i.dn { background: var(--tm-dn); } .tm-bar i.wn { background: var(--tm-wn); }
-.tm-curve { height: 64px; border-top: 1px solid var(--tm-line); }
+.tm-curve { height: 80px; border-top: 1px solid var(--tm-line); }
 
 /* Blotter */
 .tm-tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--tm-line); background: var(--tm-bg1); scrollbar-width: none; }

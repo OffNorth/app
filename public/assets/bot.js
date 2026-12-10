@@ -805,13 +805,7 @@ export function createBot(ctx) {
     if (pf && pbox && pf.curve?.length > 1) {
       st.curves.perso?.remove?.();
       pbox.innerHTML = '';
-      const ch = LWC.createChart(pbox, { height: 64, autoSize: true, layout: { background: { type: 'solid', color: 'transparent' }, textColor: cssVar(st.el, '--tm-mut', '#6b7785'), attributionLogo: false },
-        grid: { vertLines: { visible: false }, horzLines: { visible: false } }, rightPriceScale: { visible: false }, timeScale: { visible: false }, handleScroll: false, handleScale: false, crosshair: { mode: 2 } });
-      const s = ch.addSeries(LWC.LineSeries, { color: pf.value >= pf.capital ? cssVar(st.el, '--tm-up', '#2ebd85') : cssVar(st.el, '--tm-dn', '#f6465d'), lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-      s.setData(pf.curve.map(([time, value]) => ({ time, value })));
-      s.createPriceLine({ price: pf.capital, color: cssVar(st.el, '--tm-mut', '#6b7785'), lineStyle: 2, lineWidth: 1, axisLabelVisible: false, title: '' });
-      ch.timeScale().fitContent();
-      st.curves.perso = ch;
+      st.curves.perso = equityChart(LWC, pbox, pf.curve.map(([time, value]) => ({ time, value })), pf.capital, {});
     }
     for (const a of st.d.accounts) {
       const box = root.querySelector(`[data-curve="${a.id}"]`);
@@ -825,15 +819,28 @@ export function createBot(ctx) {
       for (const x of [...a.closed].sort((p, q) => p.exitT - q.exitT)) { v += x.pnl || 0; pts.push({ time: local(x.exitT), value: v }); }
       pts.push({ time: local(Math.floor((st.d.at || Date.now()) / 1000)), value: a.equity });
       const uniq = []; for (const p of pts) { if (uniq.length && p.time <= uniq[uniq.length - 1].time) p.time = uniq[uniq.length - 1].time + 1; uniq.push(p); }
-      const up = a.equity >= a.capital;
-      const ch = LWC.createChart(box, { height: 64, autoSize: true, layout: { background: { type: 'solid', color: 'transparent' }, textColor: cssVar(st.el, '--tm-mut', '#6b7785'), attributionLogo: false },
-        grid: { vertLines: { visible: false }, horzLines: { visible: false } }, rightPriceScale: { visible: false }, timeScale: { visible: false }, handleScroll: false, handleScale: false, crosshair: { mode: 2 } });
-      const s = ch.addSeries(LWC.LineSeries, { color: up ? cssVar(st.el, '--tm-up', '#2ebd85') : cssVar(st.el, '--tm-dn', '#f6465d'), lineWidth: 1, lineType: 1, priceLineVisible: false, lastValueVisible: false });
-      s.setData(uniq);
-      s.createPriceLine({ price: a.capital, color: cssVar(st.el, '--tm-mut', '#6b7785'), lineStyle: 2, lineWidth: 1, axisLabelVisible: false, title: '' });
-      ch.timeScale().fitContent();
-      st.curves[a.id] = ch;
+      st.curves[a.id] = equityChart(LWC, box, uniq, a.capital, { floor: a.maxFloor, target: a.target });
     }
+  }
+  /** Courbe du capital : ligne pleine (segments droits, pas de marches), remplissage en dégradé vert au-dessus du capital de départ et rouge en dessous,
+   *  point animé sur la dernière valeur ; perte max (rouge) et objectif (vert) en pointillés discrets s'ils sont dans l'échelle. */
+  function equityChart(LWC, box, data, base, { floor, target }) {
+    const up = cssVar(st.el, '--tm-up', '#2ebd85'), dn = cssVar(st.el, '--tm-dn', '#f6465d'), mut = cssVar(st.el, '--tm-mut', '#6b7785');
+    const rgba = (hex, a) => { const m = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex.trim()); return m ? `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})` : hex; };
+    const ch = LWC.createChart(box, { height: 80, autoSize: true, layout: { background: { type: 'solid', color: 'transparent' }, textColor: mut, attributionLogo: false },
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } }, rightPriceScale: { visible: false, scaleMargins: { top: 0.15, bottom: 0.1 } }, timeScale: { visible: false },
+      handleScroll: false, handleScale: false, crosshair: { mode: 0, vertLine: { color: rgba(mut, 0.5), width: 1, style: 2, labelVisible: false }, horzLine: { visible: false, labelVisible: false } } });
+    const s = ch.addSeries(LWC.BaselineSeries, { baseValue: { type: 'price', price: base }, lineWidth: 2, lineType: 0, priceLineVisible: false, lastValueVisible: false, lastPriceAnimation: 1,
+      topLineColor: up, topFillColor1: rgba(up, 0.32), topFillColor2: rgba(up, 0.02), bottomLineColor: dn, bottomFillColor1: rgba(dn, 0.02), bottomFillColor2: rgba(dn, 0.32),
+      crosshairMarkerRadius: 4, crosshairMarkerBorderWidth: 2, priceFormat: { type: 'price', precision: 0, minMove: 1 } });
+    // courbe plate au capital (aucun trade) : vue en vert plutôt que vert + rouge superposés
+    if (data.every((d) => d.value === base)) s.applyOptions({ baseValue: { type: 'price', price: base - 1 } });
+    s.setData(data);
+    s.createPriceLine({ price: base, color: rgba(mut, 0.6), lineStyle: 2, lineWidth: 1, axisLabelVisible: false, title: '' });
+    if (Number.isFinite(floor)) s.createPriceLine({ price: floor, color: rgba(dn, 0.55), lineStyle: 1, lineWidth: 1, axisLabelVisible: false, title: '' });
+    if (Number.isFinite(target)) s.createPriceLine({ price: target, color: rgba(up, 0.55), lineStyle: 1, lineWidth: 1, axisLabelVisible: false, title: '' });
+    ch.timeScale().fitContent();
+    return ch;
   }
 
   /* ---------- Graphique ---------- */
