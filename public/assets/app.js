@@ -13,8 +13,8 @@ import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 import { createLiveMap } from './livemap.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 137; // à garder égal à VERSION ('v109') dans /sw.js
-const APP_VERSION = `6.0 · build ${APP_BUILD} (08/12/2026)`;
+const APP_BUILD = 138; // à garder égal à VERSION ('v109') dans /sw.js
+const APP_VERSION = `6.0 · build ${APP_BUILD} (11/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];
 const MACRO_GROUPS = ['commo', 'fx']; // matières premières, devises (dans l'onglet Indices)
@@ -2896,7 +2896,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '?') { e.preventDefault(); toast(t('kb.help')); }
 });
 
-/* ---------- Gestes : pull-to-refresh + balayage entre onglets ---------- */
+/* ---------- Geste : tirer pour rafraîchir ---------- */
 (() => {
   const ptr = $('#ptr');
   let sx = 0, sy = 0, st = 0, pulling = false, pull = 0, active = false;
@@ -2925,7 +2925,6 @@ document.addEventListener('keydown', (e) => {
     if (!active) return;
     active = false;
     const t = e.changedTouches[0];
-    const dx = t.clientX - sx, dy = t.clientY - sy;
     if (pulling && pull >= 70) {
       ptr.classList.add('loading', 'settle');
       ptr.style.transform = 'translateY(14px) scale(1)';
@@ -2934,11 +2933,7 @@ document.addEventListener('keydown', (e) => {
       reset();
       return;
     }
-    reset();
-    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - st < 600) {
-      const i = TABS.indexOf(state.tab) + (dx < 0 ? 1 : -1);
-      if (i >= 0 && i < TABS.length) setTab(TABS[i]);
-    }
+    reset(); // plus de balayage entre onglets (changement d'onglet involontaire en faisant défiler)
   }, { passive: true });
 })();
 

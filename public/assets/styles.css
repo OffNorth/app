@@ -1658,3 +1658,20 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .bx-jidea { color: var(--tm-mut); font-style: italic; margin-top: 2px; }
 .bx-jwhy { margin-top: 2px; }
 .tm-few { font-style: normal; font-size: 10px; margin-left: 4px; padding: 1px 4px; border: 1px solid var(--tm-dim, #888); color: var(--tm-dim, #888); border-radius: 3px; white-space: nowrap; }
+
+/* Trades d'un compte dans sa carte */
+.tm-atr { border-top: 1px solid var(--tm-line); }
+.tm-atr > summary { display: flex; align-items: center; gap: 8px; padding: 10px; cursor: pointer; font: 12px var(--tm-mono); list-style: none; min-height: 44px; }
+.tm-atr > summary::-webkit-details-marker { display: none; }
+.tm-atr > summary::before { content: '▸'; color: var(--tm-mut); }
+.tm-atr[open] > summary::before { content: '▾'; }
+.tm-atr > summary span { margin-left: auto; color: var(--tm-mut); text-align: right; }
+.tm-atr-h { padding: 6px 10px 2px; font: 10px var(--tm-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--tm-mut); }
+.tm-atr-r { display: grid; grid-template-columns: 4.2em 4.6em minmax(0, 1fr) auto auto; gap: 8px; align-items: center; width: 100%; padding: 8px 10px; min-height: 40px;
+  background: none; border: 0; border-bottom: 1px solid var(--tm-line); color: inherit; font: 12px var(--tm-mono); text-align: left; cursor: pointer; }
+.tm-atr-r:hover { background: var(--tm-bg2); }
+.tm-atr-r > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-atr-r > span:last-child { text-align: right; font-weight: 600; }
+.tm-atr-n { margin: 0; padding: 8px 10px; font-size: 12px; color: var(--tm-mut); }
+.tm-atr-all { display: block; width: 100%; padding: 10px; min-height: 44px; background: var(--tm-bg2); border: 0; color: var(--tm-hi); font: 600 12px var(--tm-mono); cursor: pointer; text-align: center; }
+@media (max-width: 520px) { .tm-atr-r { grid-template-columns: 3.8em 4.2em minmax(0, 1fr) auto; } .tm-atr-r > span:nth-child(4) { display: none; } }

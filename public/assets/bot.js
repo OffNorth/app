@@ -691,6 +691,22 @@ export function createBot(ctx) {
     const sec = (x) => (x.second === 'agree' ? `<span class="up">${esc(t('bx.jAgree'))}</span>` : x.second === 'disagree' ? `<span class="dn">${esc(t('bx.jDisagree'))}</span>` : '');
     return `<details class="bx-journal"><summary>${esc(t('bx.journalH'))} (${last.length})</summary>${last.map((x) => `<div class="bx-jrow"><div><b>${esc(x.market.toUpperCase())}</b> ${esc(x.side)} · ${esc(x.name || '')} · <span class="${cls(x.pnl)}">${signed(x.pnl)}</span>${conf(x) ? ` · ${conf(x)}` : ''} ${sec(x)}</div>${x.idea ? `<div class="bx-jidea">${esc(x.idea)}</div>` : ''}${x.thesis ? `<div class="bx-jwhy">${esc(x.thesis)}</div>` : ''}</div>`).join('')}</details>`;
   }
+  /** Trades d'un compte, directement dans sa carte : positions ouvertes, résultat du jour, 5 derniers trades fermés,
+   *  lien vers tout son historique (onglet Historique filtré sur ce compte). Ouvert d'office quand un seul compte est affiché. */
+  function acctTradesHTML(a) {
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0); const d0 = t0.getTime() / 1000;
+    const today = a.closed.filter((x) => x.exitT >= d0).reduce((s2, x) => s2 + (x.pnl || 0), 0) + (a.unrealized || 0);
+    const last = [...a.closed].sort((p, q) => q.exitT - p.exitT).slice(0, 5);
+    const open = a.open.map((p) => `<button type="button" class="tm-atr-r" data-mk="${esc(p.market)}" data-pe="${p.entryT || ''}"><b>${esc(code(p.market))}</b>${side(p.side)}<span>${esc(p.sid)}</span><span>${px(p.entry)}</span><span class="${cls(p.pnl)}">${signed(p.pnl)}</span></button>`).join('');
+    const closed = last.map((x) => `<button type="button" class="tm-atr-r" data-mk="${esc(x.market)}" data-te="${x.entryT}" data-tx="${x.exitT}"><b>${esc(code(x.market))}</b>${side(x.side)}<span>${esc(x.exitT >= d0 ? ctx.time(x.exitT * 1000) : ctx.day(x.exitT * 1000))}</span><span>${esc(x.sid)}</span><span class="${cls(x.pnl)}">${signed(x.pnl)}</span></button>`).join('');
+    const sum = `${t('bot.atOpen', { n: a.open.length })} · ${t('bot.atToday', { v: `<span class="${cls(today)}">${signed(today)}</span>` })}`;
+    return `<details class="tm-atr" data-atr="${esc(a.id)}"${(st.atr?.has(a.id) ?? st.acct === a.id) ? ' open' : ''}><summary><b>${esc(t('bot.atTrades'))}</b><span>${sum}</span></summary>
+      ${open ? `<div class="tm-atr-h">${esc(t('bot.tmTabPos'))}</div>${open}` : ''}
+      ${closed ? `<div class="tm-atr-h">${esc(t('bot.atLast'))}</div>${closed}` : ''}
+      ${!open && !closed ? `<p class="tm-atr-n">${esc(t('bot.atNone'))}</p>` : ''}
+      <button type="button" class="tm-atr-all" data-accthist="${esc(a.id)}">${esc(t('bot.atAll'))}</button>
+    </details>`;
+  }
   function accountHTML(a) {
     const ret = ((a.equity / a.capital) - 1) * 100;
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
@@ -708,6 +724,7 @@ export function createBot(ctx) {
         ${row(t('bx.llmTrades'), `${cl.length}`, `<em>${cl.length ? Math.round((w / cl.length) * 100) : 0} % ${esc(t('bot.winRate'))}</em>`)}
       </div>
       <div class="tm-curve" data-curve="${esc(a.id)}"></div>
+      ${acctTradesHTML(a)}
       ${llmJournal(cl)}
     </section>`;
     }
@@ -733,6 +750,7 @@ export function createBot(ctx) {
     : row(t('bot.tmDays'), `${a.days} / ${a.minDays}`, a.bestDayPct ? `<em>${t('bot.tmBest', { p: a.bestDayPct })}</em>` : '')}
       </div>
       <div class="tm-curve" data-curve="${esc(a.id)}"></div>
+      ${acctTradesHTML(a)}
       ${a.ai ? llmJournal(a.closed) : ''}
     </section>`;
   }
@@ -1130,14 +1148,14 @@ export function createBot(ctx) {
     const tabs = [['pos', `${t('bot.tmTabPos')} <i>${allOpen().length}</i>`], ['hist', t('bot.tmTabHist')],
       ['cal', `📅 ${t('bot.tmTabCal')}`], ['strat', t('bot.tmTabStrat')], ['risk', `🛡️ ${t('bx.tabRisk')}`], ['fund', `💼 ${t('bx.tabFund')}`], ['cmp', `📈 ${t('bx.tabCmp')}`], ['alert', `🔔 ${t('bx.tabAlert')}`], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
     const tabRow = `<div class="tm-tabs" role="tablist">${tabs.map(([v, txt]) => `<button type="button" role="tab" data-tab2="${v}" aria-selected="${st.tab === v}">${txt}</button>`).join('')}</div>`;
-    if (st.tab !== 'hist' && st.tab !== 'cal') return tabRow;
+    if (st.tab !== 'hist' && st.tab !== 'cal' && st.tab !== 'pos') return tabRow;
     // puces : tous les comptes, ou un seul
     const cur = st.hacct || 'all';
     const chips = [['all', t('bot.allAccts')], ...(st.d?.accounts || []).map((a) => [a.id, acctName(a)])];
     return tabRow + `<div class="tm-hchips" role="group" aria-label="${esc(t('bot.acct'))}">${chips.map(([v, txt]) => `<button type="button" data-hacct="${esc(v)}" aria-pressed="${cur === v}">${esc(txt)}</button>`).join('')}</div>`;
   }
   function posTable() {
-    const rows = allOpen();
+    const rows = allOpen().filter(({ a }) => (st.hacct || 'all') === 'all' || a.id === st.hacct);
     if (!rows.length) return `<p class="tm-empty">${t('bot.noPos')}</p>`;
     return `<table class="tm-t"><thead><tr><th>${t('bot.acct')}</th><th>${t('bot.market')}</th><th>${t('bot.strat')}</th><th>${t('bot.side')}</th><th class="r">${t('bot.entry')}</th><th class="r">SL</th><th class="r">TP</th><th class="r">${t('bot.size')}</th><th class="r">${t('bot.risk')}</th><th class="r">${t('bot.tmOpened')}</th><th class="r">${t('bot.pnl')}</th></tr></thead><tbody>
       ${rows.map(({ a, p }) => `<tr data-mk="${esc(p.market)}" data-pe="${p.entryT || ''}" class="tm-click"><td>${firm(a)}${tagOf(a) ? ` <em>${esc(tagOf(a))}</em>` : ''}</td><td><b>${esc(code(p.market))}</b></td>
@@ -1313,6 +1331,14 @@ export function createBot(ctx) {
         el.querySelector('#bot-blot')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
+      const ah = e.target.closest('[data-accthist]');
+      if (ah) {
+        needArchive();
+        st.tab = 'hist'; st.hacct = ah.dataset.accthist; st.hday = null; st.shown = PAGE;
+        el.querySelector('#bot-blot').innerHTML = blotterHTML(); drawChart();
+        el.querySelector('#bot-blot')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
       const hc = e.target.closest('[data-hacct]');
       if (hc) { st.hacct = hc.dataset.hacct; st.shown = PAGE; el.querySelector('#bot-blot').innerHTML = blotterHTML(); drawChart(); return; }
       if (e.target.closest('[data-adrawer]')) { st.drawer = true; drawerHTML(); st.el.querySelector('.tm-drawer-x')?.focus(); return; }
@@ -1320,6 +1346,7 @@ export function createBot(ctx) {
       const ac = e.target.closest('[data-acct]');
       if (ac) {
         st.acct = ac.dataset.acct; st.drawer = false;
+        if (st.acct === 'all' || st.d?.accounts?.some((a) => a.id === st.acct)) { st.hacct = st.acct; st.shown = PAGE; el.querySelector('#bot-blot').innerHTML = blotterHTML(); }
         try { localStorage.setItem(ACCT_KEY, st.acct); } catch { /* stockage indisponible */ }
         el.querySelector('#bot-accts').innerHTML = accountsHTML();
         drawerHTML(); drawCurves(el.querySelector('#bot-body'));
@@ -1383,6 +1410,15 @@ export function createBot(ctx) {
       st.chart?.chart?.remove(); st.chart = null;
       fill();
     };
+    // sections « Trades du compte » ouvertes : gardées d'un rafraîchissement à l'autre
+    if (!el.dataset.atrOn) {
+      el.dataset.atrOn = '1';
+      el.addEventListener('toggle', (e) => {
+        const d = e.target.closest?.('[data-atr]'); if (!d) return;
+        st.atr ??= new Set(st.acct !== 'all' ? [st.acct] : []);
+        if (d.open) st.atr.add(d.dataset.atr); else st.atr.delete(d.dataset.atr);
+      }, true);
+    }
     el.onkeydown = (e) => { if (e.key === 'Escape' && st.drawer) { st.drawer = false; drawerHTML(); } };
     load(fill);
     clearInterval(st.timer);
