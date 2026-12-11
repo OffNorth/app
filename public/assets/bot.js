@@ -415,7 +415,7 @@ export function createBot(ctx) {
     }).join('');
     return `<div class="tm-today"><div class="tm-today-h"><b>${esc(t('bot.today'))}</b><span class="${cls(tot)}">${signed(tot)}</span>
       <small>${t('bot.dayTrades', { n: tn, w: tw })}</small><span class="tm-sp"></span>
-      <button type="button" class="tm-tv" data-bshare>📸 ${esc(t('bot.share'))}</button><button type="button" class="tm-tv" data-btv aria-pressed="${!!st.tv}">📺 ${esc(t('bot.tvMode'))}</button><button type="button" class="tm-tv" data-bnotif aria-pressed="${notifOn()}" title="${esc(t('bot.notifTip'))}">🔔 ${esc(t('bot.notif'))}</button></div>
+      <a class="tm-tv" href="/ia.html" style="text-decoration:none">🧠 IA neuronale</a><button type="button" class="tm-tv" data-bshare>📸 ${esc(t('bot.share'))}</button><button type="button" class="tm-tv" data-btv aria-pressed="${!!st.tv}">📺 ${esc(t('bot.tvMode'))}</button><button type="button" class="tm-tv" data-bnotif aria-pressed="${notifOn()}" title="${esc(t('bot.notifTip'))}">🔔 ${esc(t('bot.notif'))}</button></div>
       ${bx.riskBanner()}<div class="tm-days">${cards}</div>${bx.dayAnalysis()}</div>`;
   }
 
