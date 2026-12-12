@@ -31,7 +31,7 @@ function curveSVG(curve, start) {
   const last = pts[pts.length - 1][1], col = last >= start ? 'var(--up)' : 'var(--dn)';
   return `<svg class="curve" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Courbe du capital">
     <line x1="${P}" x2="${W - P}" y1="${Y(start)}" y2="${Y(start)}" stroke="var(--mut)" stroke-dasharray="4 4" stroke-width="1" vector-effect="non-scaling-stroke"/>
-    <path d="${d}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <path d="${d}" pathLength="1" style="--len:1" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
     <div class="note">${day(x0)} → ${day(x1)} · pointillés : capital de départ</div>`;
 }
 
@@ -40,24 +40,24 @@ function kpis(st) {
   const prev = c.length > 1 ? c[c.length - 2][1] : st.start;
   const gross = Object.values(st.holds || {}).reduce((s, h) => s + Math.abs(h.notional), 0);
   return `<div class="kpis">
-    <div class="kpi"><b>${money(st.equity)}</b><span>capital (départ ${money(st.start)})</span></div>
-    <div class="kpi"><b class="${cls(st.equity - st.start)}">${pct((st.equity / st.start - 1) * 100)}</b><span>depuis le ${day(st.since)}</span></div>
-    <div class="kpi"><b class="${cls(st.equity - prev)}">${pct((st.equity / prev - 1) * 100)}</b><span>dernière journée</span></div>
-    <div class="kpi"><b>${(gross / st.equity).toFixed(2).replace('.', ',')}×</b><span>exposition totale</span></div>
-    <div class="kpi"><b>${money(st.fees || 0)}</b><span>frais payés</span></div>
+    <div class="kpi"><b data-c="${st.equity}" data-f="m">${money(st.equity)}</b><span>capital (départ ${money(st.start)})</span></div>
+    <div class="kpi"><b class="${cls(st.equity - st.start)}" data-c="${(st.equity / st.start - 1) * 100}" data-f="p">${pct((st.equity / st.start - 1) * 100)}</b><span>depuis le ${day(st.since)}</span></div>
+    <div class="kpi"><b class="${cls(st.equity - prev)}" data-c="${(st.equity / prev - 1) * 100}" data-f="p">${pct((st.equity / prev - 1) * 100)}</b><span>dernière journée</span></div>
+    <div class="kpi"><b data-c="${gross / st.equity}" data-f="x">${(gross / st.equity).toFixed(2).replace('.', ',')}×</b><span>exposition totale</span></div>
+    <div class="kpi"><b data-c="${st.fees || 0}" data-f="m">${money(st.fees || 0)}</b><span>frais payés</span></div>
   </div>`;
 }
 
 function posBar(w) { // échelle −1 … 1,5, zéro à 40 %
   const z = 40, x = z + (w / 2.5) * 100, l = Math.min(z, x), r = Math.max(z, x);
-  return `<span class="pbar" title="${num(w)}"><i style="left:${l}%;width:${r - l}%;background:${w > 0 ? 'var(--up)' : w < 0 ? 'var(--dn)' : 'var(--mut)'}"></i></span>`;
+  return `<span class="pbar" title="${num(w)}"><i style="--o:${w < 0 ? 'right' : 'left'};left:${l}%;width:${r - l}%;background:${w > 0 ? 'var(--up)' : w < 0 ? 'var(--dn)' : 'var(--mut)'}"></i></span>`;
 }
 
 function positions(st) {
   const rows = Object.entries(st.holds || {}).sort((a, b) => Math.abs(b[1].notional) - Math.abs(a[1].notional));
   if (!rows.length) return `<p class="empty">Aucune position pour l'instant.</p>`;
   return `<div class="scroll"><table><thead><tr><th>Marché</th><th>Position</th><th class="r">Unités</th><th class="hide-s">Règle</th><th class="hide-s r">Ajust. IA</th><th class="r">Montant</th><th class="hide-s r">Prix</th></tr></thead><tbody>
-    ${rows.map(([id, h]) => `<tr><td><b>${esc(NAMES[id] || id)}</b></td><td>${posBar(h.w)}</td><td class="r ${cls(h.w)}">${num(h.w)}</td>
+    ${rows.map(([id, h], k) => `<tr style="--r:${k}"><td><b>${esc(NAMES[id] || id)}</b></td><td style="--r:${k}">${posBar(h.w)}</td><td class="r ${cls(h.w)}">${num(h.w)}</td>
       <td class="hide-s"><span class="tag">${h.base >= 1 ? 'tendance ↑' : h.base > 0 ? 'neutre' : 'tendance ↓'}</span></td>
       <td class="hide-s r ${cls(h.adj)}">${Number.isFinite(h.adj) ? num(h.adj) : '—'}</td><td class="r">${money(h.notional)}</td>
       <td class="hide-s r mut">${Number(h.price).toLocaleString('fr-FR', { maximumSignificantDigits: 6 })}</td></tr>`).join('')}
@@ -107,7 +107,25 @@ function setup() {
     <section class="card c12"><h2>L'IA</h2>${HOW}</section>`;
 }
 
-let unmount = () => {};
+let unmount = () => {}, animNext = true, prevVals = {};
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FMT = { m: money, p: pct, x: (v) => `${v.toFixed(2).replace('.', ',')}×` };
+// chiffres qui défilent de 0 à leur valeur (première ouverture) ; flash vert quand une valeur change à l'actualisation
+function countUp(root, play) {
+  root.querySelectorAll('[data-c]').forEach((el, k) => {
+    const v = Number(el.dataset.c), f = FMT[el.dataset.f], key = `${k}`;
+    if (prevVals[key] !== undefined && Math.abs(prevVals[key] - v) > 1e-9) { el.classList.remove('changed'); void el.offsetWidth; el.classList.add('changed'); }
+    prevVals[key] = v;
+    if (!play || REDUCE) return;
+    const t0 = performance.now() + 250, dur = 1100;
+    const step = (now) => {
+      const t = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - (1 - t) ** 3;
+      el.textContent = f(v * e);
+      if (t < 1) requestAnimationFrame(step);
+    };
+    el.textContent = f(0); requestAnimationFrame(step);
+  });
+}
 async function load() {
   $('#status').textContent = 'Chargement…';
   try {
@@ -124,6 +142,11 @@ async function load() {
       <section class="card c6"><h2>News (observation)</h2>${news(nl)}</section>
       <section class="card c6"><h2>Tournant du mois — compte à part</h2>${tom(ts)}</section>
       <section class="card c12"><h2>L'IA</h2>${HOW}</section>`;
+    const main = $('#main');
+    main.querySelectorAll(':scope > .card').forEach((c, i) => c.style.setProperty('--i', i));
+    main.classList.toggle('anim', animNext && !REDUCE);
+    countUp(main, animNext);
+    animNext = false;
     if (net) unmount = mountNet($('#nn'), net);
     else $('#nn').innerHTML = '<p class="empty">Le réseau s\'affiche après le prochain passage du moteur (fichier net.json).</p>';
   } catch (e) {
@@ -131,6 +154,6 @@ async function load() {
     if (!$('#main').innerHTML) $('#main').innerHTML = setup();
   }
 }
-$('#reload').addEventListener('click', load);
+$('#reload').addEventListener('click', () => { animNext = true; load(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 load();

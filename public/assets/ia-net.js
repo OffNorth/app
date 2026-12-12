@@ -29,15 +29,19 @@ export function mountNet(root, data) {
   const markets = data.markets || [];
   if (!markets.length || !data.nets?.length) { root.innerHTML = '<p class="empty">Le réseau apparaît au prochain passage du moteur.</p>'; return () => {}; }
   let sel = Math.max(0, markets.findIndex((m) => Math.abs(m.adj) === Math.max(...markets.map((q) => Math.abs(q.adj)))));
-  let netIdx = 0, auto = true, raf = 0, visible = true, last = 0, t0 = performance.now();
+  let netIdx = 0, auto = true, raf = 0, visible = true, last = 0, t0 = performance.now(), hover = -1, fadeT = 1, selT = 0, autoT = performance.now();
+  const old = document.createElement('canvas'), octx = old.getContext('2d'); // image d'avant, pour le fondu
+  const rings = [], stars = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random(), r: 0.4 + Math.random() * 1.1, s: 0.004 + Math.random() * 0.012, p: Math.random() * 7 }));
   root.innerHTML = `<div class="nn-wrap"><canvas class="nn" role="img"></canvas></div>
     <div class="nn-bar"><button class="btn" data-n="-1" aria-label="Réseau précédent">‹</button><span class="nn-k"></span><button class="btn" data-n="1" aria-label="Réseau suivant">›</button>
-    <span class="nn-sp"></span><button class="btn nn-auto" aria-pressed="true">⏵ défilement</button></div><p class="nn-txt"></p>`;
+    <span class="nn-sp"></span><button class="btn nn-auto" aria-pressed="true">⏵ défilement</button><span class="nn-prog"><i></i></span></div><p class="nn-txt"></p>`;
   const cv = root.querySelector('canvas'), ctx = cv.getContext('2d');
   const stat = document.createElement('canvas'), sctx = stat.getContext('2d');
   let G = null; // géométrie et calcul courants
 
-  function layout() {
+  function layout(fade = false) {
+    if (fade && G && !reduce) { old.width = cv.width; old.height = cv.height; octx.drawImage(cv, 0, 0); fadeT = 0; }
+    selT = performance.now();
     const W = cv.clientWidth, small = W < 640, H = small ? 620 : 560, dpr = Math.min(2, devicePixelRatio || 1);
     cv.style.height = `${H}px`;
     for (const c of [cv, stat]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
@@ -160,38 +164,78 @@ export function mountNet(root, data) {
     if (!visible || !G) return;
     const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
     ctx.drawImage(stat, 0, 0, G.W, G.H);
+    const ph = ((now - t0) / 2400) % 1; // phase du cycle : la vague avance d'une couche par quart
     if (!reduce) {
+      // fond : poussière d'étoiles qui scintille et dérive lentement
+      for (const st of stars) {
+        st.x = (st.x + st.s * dt * 0.3) % 1;
+        ctx.fillStyle = `rgba(200,210,255,${(0.15 + 0.25 * (0.5 + 0.5 * Math.sin(now / 900 + st.p))).toFixed(3)})`;
+        ctx.fillRect(st.x * G.W, st.y * G.H, st.r, st.r);
+      }
+      // survol d'une entrée : ses liens vers la 1re couche en surbrillance
+      if (hover >= 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        for (const e of G.edges[0]) if (e.i === hover && e.n > 0.03) {
+          ctx.strokeStyle = `rgba(182,243,106,${(0.15 + 0.8 * e.n).toFixed(3)})`; ctx.lineWidth = 0.6 + 2 * e.n;
+          ctx.beginPath(); ctx.moveTo(G.L[0].x, G.L[0].y[e.i]); ctx.lineTo(G.L[1].x, G.L[1].y[e.j]); ctx.stroke();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      }
       spawn(now);
       ctx.globalCompositeOperation = 'lighter';
       for (let k = parts.length - 1; k >= 0; k--) {
         const p = parts[k]; p.t += dt * p.sp * 1.6;
-        if (p.t >= 1) { parts.splice(k, 1); continue; }
+        if (p.t >= 1) {
+          const B = G.L[p.l + 1];
+          if (rings.length < 60 && Math.random() < (p.l >= 2 ? 1 : 0.3)) rings.push({ x: B.x, y: B.y[p.e.j], t: 0, big: p.l === 3 && p.e.j === sel });
+          parts.splice(k, 1); continue;
+        }
         const A = G.L[p.l], B = G.L[p.l + 1], x = A.x + (B.x - A.x) * p.t, y = A.y[p.e.i] + (B.y[p.e.j] - A.y[p.e.i]) * p.t;
         const col = p.l === 0 || p.l === 3 ? '255,210,140' : '240,190,255';
         const gr = ctx.createRadialGradient(x, y, 0, x, y, 6); gr.addColorStop(0, `rgba(${col},.95)`); gr.addColorStop(1, `rgba(${col},0)`);
         ctx.fillStyle = gr; ctx.fillRect(x - 6, y - 6, 12, 12);
       }
+      // ondes là où les impulsions arrivent
+      for (let k = rings.length - 1; k >= 0; k--) {
+        const r = rings[k]; r.t += dt * (r.big ? 1.1 : 1.8);
+        if (r.t >= 1) { rings.splice(k, 1); continue; }
+        ctx.strokeStyle = r.big ? `rgba(182,243,106,${(0.9 * (1 - r.t)).toFixed(3)})` : `rgba(240,200,255,${(0.6 * (1 - r.t)).toFixed(3)})`;
+        ctx.lineWidth = r.big ? 2 : 1; ctx.beginPath(); ctx.arc(r.x, r.y, 3 + r.t * (r.big ? 26 : 10), 0, 7); ctx.stroke();
+      }
       ctx.globalCompositeOperation = 'source-over';
+      // marché calculé : halo qui pulse
+      const y = G.L[4].y[sel], x = G.L[4].x + 8, a = 0.35 + 0.35 * Math.sin(now / 320);
+      ctx.shadowColor = C.green; ctx.shadowBlur = 14 * a + 4; ctx.strokeStyle = `rgba(182,243,106,${a.toFixed(3)})`; ctx.lineWidth = 2;
+      ctx.strokeRect(x - 1, y - 10, G.Rw - 12, 20); ctx.shadowBlur = 0;
+      // barre de défilement automatique
+      root.querySelector('.nn-prog i').style.transform = `scaleX(${auto ? Math.min(1, (now - autoT) / 6000) : 0})`;
     }
     // neurones : plus clairs quand ils sont actifs, respiration légère
-    const br = reduce ? 1 : 0.85 + 0.15 * Math.sin(now / 500);
     G.L.slice(0, 4).forEach((A, l) => {
       const mx = Math.max(1e-9, ...A.a.map(Math.abs));
+      // vague d'activation : la couche s'allume quand la vague l'atteint (l/4 du cycle), puis s'éteint doucement
+      const dph = (ph - l / 4 + 1) % 1, wave = reduce ? 0 : Math.exp(-dph * 9);
+      const br = reduce ? 1 : 0.75 + 0.5 * wave;
       A.y.forEach((y, i) => {
-        const v = Math.abs(A.a[i]) / mx, r = l === 3 ? 4.5 : G.small ? 2.2 : 3;
+        const v = Math.min(1, Math.abs(A.a[i]) / mx), r = (l === 3 ? 4.5 : G.small ? 2.2 : 3) * (1 + 0.5 * wave * v);
         ctx.beginPath(); ctx.arc(A.x, y, r, 0, 7);
-        ctx.fillStyle = `rgba(223,232,255,${(0.25 + 0.75 * v * br).toFixed(3)})`; ctx.fill();
+        ctx.fillStyle = `rgba(223,232,255,${Math.min(1, 0.25 + 0.75 * v * br).toFixed(3)})`; ctx.fill();
         if (v > 0.6) { ctx.strokeStyle = `rgba(255,255,255,${(0.5 * v).toFixed(2)})`; ctx.lineWidth = 1; ctx.stroke(); }
       });
     });
+    // fondu depuis l'image d'avant (changement de marché ou de réseau)
+    if (fadeT < 1) {
+      fadeT = Math.min(1, fadeT + dt / 0.45);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1 - fadeT * fadeT; ctx.drawImage(old, 0, 0); ctx.restore();
+    }
     if (!reduce) raf = requestAnimationFrame(frame);
   }
   const kick = () => { if (!raf && visible) raf = requestAnimationFrame(frame); };
-  const select = (j) => { sel = (j + markets.length) % markets.length; parts.length = 0; layout(); kick(); };
+  const select = (j) => { sel = (j + markets.length) % markets.length; parts.length = 0; rings.length = 0; autoT = performance.now(); layout(true); kick(); };
 
-  root.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => { netIdx = (netIdx + Number(b.dataset.n) + data.nets.length) % data.nets.length; parts.length = 0; layout(); kick(); }));
+  root.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => { netIdx = (netIdx + Number(b.dataset.n) + data.nets.length) % data.nets.length; parts.length = 0; rings.length = 0; layout(true); kick(); }));
   const autoBtn = root.querySelector('.nn-auto');
-  const setAuto = (v) => { auto = v; autoBtn.setAttribute('aria-pressed', String(v)); autoBtn.textContent = v ? '⏸ défilement' : '⏵ défilement'; };
+  const setAuto = (v) => { auto = v; autoT = performance.now(); autoBtn.setAttribute('aria-pressed', String(v)); autoBtn.textContent = v ? '⏸ défilement' : '⏵ défilement'; };
   autoBtn.addEventListener('click', () => setAuto(!auto));
   setAuto(!reduce);
   cv.addEventListener('click', (ev) => { // clic sur un marché à droite : le choisir
@@ -200,6 +244,18 @@ export function mountNet(root, data) {
     const j = G.L[4].y.reduce((b, yy, k) => (Math.abs(yy - y) < Math.abs(G.L[4].y[b] - y) ? k : b), 0);
     setAuto(false); select(j);
   });
+  cv.addEventListener('pointermove', (ev) => { // survol d'une entrée à gauche
+    if (!G || ev.pointerType === 'touch') return;
+    const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    let h = -1;
+    if (x < G.L[0].x + 10) h = G.L[0].y.reduce((b, yy, k) => (Math.abs(yy - y) < Math.abs(G.L[0].y[b] - y) ? k : b), 0);
+    if (h >= 0 && Math.abs(G.L[0].y[h] - y) > 12) h = -1;
+    if (h !== hover) {
+      hover = h;
+      cv.title = h >= 0 && h < data.feats.length ? `${(FEAT[data.feats[h]] || [data.feats[h], data.feats[h]])[1]} : ${G.f.inp[h].toFixed(2)}` : '';
+    }
+  });
+  cv.addEventListener('pointerleave', () => { hover = -1; });
   const timer = setInterval(() => { if (auto && visible && !document.hidden) select(sel + 1); }, 6000);
   const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) kick(); });
   io.observe(cv);

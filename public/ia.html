@@ -62,6 +62,19 @@
     .nn-k { font: 12px var(--mono); color: var(--mut); }
     .nn-sp { flex: 1; }
     .nn-txt { margin: 8px 2px 0; font-size: 13px; }
+    .nn-prog { width: 60px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+    .nn-prog i { display: block; height: 100%; background: #b6f36a; transform-origin: left; transform: scaleX(0); }
+    /* animations d'arrivée : cartes, barres de position, courbe */
+    @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+    @keyframes grow { from { transform: scaleX(0); } }
+    @keyframes draw { from { stroke-dashoffset: var(--len, 2000); } to { stroke-dashoffset: 0; } }
+    @keyframes flash { 0% { background: rgba(182,243,106,.18); } 100% { background: transparent; } }
+    .anim .card { animation: rise .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 70ms); }
+    .anim .pbar i { animation: grow .8s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(.3s + var(--r, 0) * 60ms); transform-origin: var(--o, left); }
+    .anim .curve path { stroke-dasharray: var(--len, 2000); animation: draw 1.4s ease-out .3s both; }
+    .anim tbody tr { animation: rise .45s ease-out both; animation-delay: calc(.25s + var(--r, 0) * 60ms); }
+    .changed { animation: flash 1.6s ease-out; }
+    @media (prefers-reduced-motion: reduce) { .anim .card, .anim .pbar i, .anim .curve path, .anim tbody tr, .changed { animation: none !important; } }
     @media (max-width: 520px) { .pbar { width: 70px; } .hide-s { display: none; } .nrow { grid-template-columns: 5.5em 6.5em 1fr; } }
   </style>
 </head>
