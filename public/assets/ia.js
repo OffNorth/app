@@ -31,7 +31,8 @@ function curveSVG(curve, start) {
   const last = pts[pts.length - 1][1], col = last >= start ? 'var(--up)' : 'var(--dn)';
   return `<svg class="curve" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Courbe du capital">
     <line x1="${P}" x2="${W - P}" y1="${Y(start)}" y2="${Y(start)}" stroke="var(--mut)" stroke-dasharray="4 4" stroke-width="1" vector-effect="non-scaling-stroke"/>
-    <path d="${d}" pathLength="1" style="--len:1" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <path d="${d}" pathLength="1" style="--len:1" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <path class="comet" d="${d}" pathLength="1" fill="none" stroke="${col}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
     <div class="note">${day(x0)} → ${day(x1)} · pointillés : capital de départ</div>`;
 }
 
@@ -108,7 +109,7 @@ function setup() {
 }
 
 let unmount = () => {}, animNext = true, prevVals = {};
-const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const REDUCE = false; // animations toujours actives
 const FMT = { m: money, p: pct, x: (v) => `${v.toFixed(2).replace('.', ',')}×` };
 // chiffres qui défilent de 0 à leur valeur (première ouverture) ; flash vert quand une valeur change à l'actualisation
 function countUp(root, play) {
@@ -132,7 +133,7 @@ async function load() {
     const [st, ts, nl, net] = await Promise.all([get('swing.json'), get('tom.json').catch(() => null), get('news.jsonl', true).catch(() => null), get('net.json').catch(() => null)]);
     if (!st) { $('#main').innerHTML = setup(); $('#status').textContent = 'En attente du premier passage'; return; }
     const age = (Date.now() / 1000 - st.last_day) / 86400;
-    $('#status').innerHTML = `Dernière décision : <b>${day(st.last_day)}</b> (clôture) ${age > 2.5 ? '<span class="dn">· en retard</span>' : '<span class="up">· à jour</span>'}`;
+    $('#status').innerHTML = `Dernière décision : <b>${day(st.last_day)}</b> (clôture) ${age > 2.5 ? '<span class="dn">· en retard</span>' : '<span class="up"><i class="live"></i>à jour</span>'}`;
     unmount();
     $('#main').innerHTML = `
       <section class="card c12 nn-card"><h2>Le réseau en direct</h2><div id="nn"></div></section>

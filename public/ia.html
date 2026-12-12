@@ -71,10 +71,39 @@
     @keyframes flash { 0% { background: rgba(182,243,106,.18); } 100% { background: transparent; } }
     .anim .card { animation: rise .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 70ms); }
     .anim .pbar i { animation: grow .8s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(.3s + var(--r, 0) * 60ms); transform-origin: var(--o, left); }
-    .anim .curve path { stroke-dasharray: var(--len, 2000); animation: draw 1.4s ease-out .3s both; }
+    .anim .curve path:not(.comet) { stroke-dasharray: var(--len, 2000); animation: draw 1.4s ease-out .3s both; }
     .anim tbody tr { animation: rise .45s ease-out both; animation-delay: calc(.25s + var(--r, 0) * 60ms); }
     .changed { animation: flash 1.6s ease-out; }
-    @media (prefers-reduced-motion: reduce) { .anim .card, .anim .pbar i, .anim .curve path, .anim tbody tr, .changed { animation: none !important; } }
+    /* plein écran sur PC : le réseau prend toute la largeur de la fenêtre */
+    html, body { overflow-x: clip; }
+    @media (min-width: 1024px) { .nn-card { width: calc(100vw - 40px); justify-self: center; } }
+    .nn-card:fullscreen { width: 100vw; height: 100vh; border: 0; border-radius: 0; padding: 12px; background: #0b0f24; overflow: auto; }
+    .nn-card:fullscreen h2 { display: none; }
+    @media (max-width: 640px) { .nn-fs { display: none; } }
+    /* animations permanentes */
+    @property --a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+    @keyframes spin { to { --a: 360deg; } }
+    @keyframes sweep { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
+    @keyframes breathe { 0%, 100% { filter: brightness(1); box-shadow: none; } 50% { filter: brightness(1.35); box-shadow: 0 0 8px currentColor; } }
+    @keyframes comet { from { stroke-dashoffset: 1.08; } to { stroke-dashoffset: -.08; } }
+    @keyframes live { 0% { box-shadow: 0 0 0 0 rgba(47,208,138,.7); } 100% { box-shadow: 0 0 0 9px rgba(47,208,138,0); } }
+    @keyframes rowglow { 0%, 88%, 100% { background: transparent; } 94% { background: rgba(182,243,106,.06); } }
+    @keyframes glowtxt { 0%, 100% { text-shadow: none; } 50% { text-shadow: 0 0 12px rgba(160,180,255,.35); } }
+    .card { position: relative; isolation: isolate; }
+    .card::before { content: ''; position: absolute; inset: -1px; border-radius: 11px; padding: 1px; z-index: -1; pointer-events: none;
+      background: conic-gradient(from var(--a), transparent 0 70%, rgba(61,123,255,.55) 80%, rgba(214,120,255,.7) 88%, transparent 95%);
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+      animation: spin 9s linear infinite; animation-delay: calc(var(--i, 0) * -1.3s); }
+    @keyframes shine { 0%, 60% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+    .card h2 { width: fit-content; background: linear-gradient(90deg, var(--mut) 0 40%, #e8eeff 50%, var(--mut) 60% 100%); background-size: 300% 100%;
+      -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 5s ease-in-out infinite; animation-delay: calc(var(--i, 0) * .6s); }
+    .kpi b { animation: glowtxt 4s ease-in-out infinite; }
+    .pbar i { color: inherit; animation: breathe 3s ease-in-out infinite; }
+    .anim .pbar i { animation: grow .8s cubic-bezier(.2,.8,.2,1) both, breathe 3s ease-in-out 1.2s infinite; animation-delay: calc(.3s + var(--r, 0) * 60ms), calc(1.2s + var(--r, 0) * 200ms); }
+    tbody tr { animation: rowglow 7s ease-in-out infinite; animation-delay: calc(var(--r, 0) * .35s); }
+    .anim tbody tr { animation: rise .45s ease-out both, rowglow 7s ease-in-out infinite; animation-delay: calc(.25s + var(--r, 0) * 60ms), calc(var(--r, 0) * .35s); }
+    .curve .comet { stroke-dasharray: .06 1.02; animation: comet 3.5s linear infinite; filter: drop-shadow(0 0 4px currentColor); opacity: .9; }
+    .live { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #2fd08a; margin: 0 5px 1px 4px; vertical-align: middle; animation: live 1.6s ease-out infinite; }
     @media (max-width: 520px) { .pbar { width: 70px; } .hide-s { display: none; } .nrow { grid-template-columns: 5.5em 6.5em 1fr; } }
   </style>
 </head>

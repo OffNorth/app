@@ -25,16 +25,16 @@ export function forward(net, x, mid) {
 }
 
 export function mountNet(root, data) {
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = false; // animations toujours actives (demande de l'utilisateur), même si le système demande moins d'animations
   const markets = data.markets || [];
   if (!markets.length || !data.nets?.length) { root.innerHTML = '<p class="empty">Le réseau apparaît au prochain passage du moteur.</p>'; return () => {}; }
   let sel = Math.max(0, markets.findIndex((m) => Math.abs(m.adj) === Math.max(...markets.map((q) => Math.abs(q.adj)))));
-  let netIdx = 0, auto = true, raf = 0, visible = true, last = 0, t0 = performance.now(), hover = -1, fadeT = 1, selT = 0, autoT = performance.now();
+  let netIdx = 0, auto = true, raf = 0, visible = true, last = 0, t0 = performance.now(), hover = -1, fadeT = 1, selT = 0, autoT = performance.now(), hold = 6000;
   const old = document.createElement('canvas'), octx = old.getContext('2d'); // image d'avant, pour le fondu
   const rings = [], stars = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random(), r: 0.4 + Math.random() * 1.1, s: 0.004 + Math.random() * 0.012, p: Math.random() * 7 }));
   root.innerHTML = `<div class="nn-wrap"><canvas class="nn" role="img"></canvas></div>
     <div class="nn-bar"><button class="btn" data-n="-1" aria-label="Réseau précédent">‹</button><span class="nn-k"></span><button class="btn" data-n="1" aria-label="Réseau suivant">›</button>
-    <span class="nn-sp"></span><button class="btn nn-auto" aria-pressed="true">⏵ défilement</button><span class="nn-prog"><i></i></span></div><p class="nn-txt"></p>`;
+    <span class="nn-sp"></span><button class="btn nn-auto" aria-pressed="true">⏵ défilement</button><span class="nn-prog"><i></i></span><button class="btn nn-fs" aria-label="Plein écran">⛶ plein écran</button></div><p class="nn-txt"></p>`;
   const cv = root.querySelector('canvas'), ctx = cv.getContext('2d');
   const stat = document.createElement('canvas'), sctx = stat.getContext('2d');
   let G = null; // géométrie et calcul courants
@@ -42,7 +42,8 @@ export function mountNet(root, data) {
   function layout(fade = false) {
     if (fade && G && !reduce) { old.width = cv.width; old.height = cv.height; octx.drawImage(cv, 0, 0); fadeT = 0; }
     selT = performance.now();
-    const W = cv.clientWidth, small = W < 640, H = small ? 620 : 560, dpr = Math.min(2, devicePixelRatio || 1);
+    const fs = document.fullscreenElement === root.closest('.nn-card');
+    const W = cv.clientWidth, small = W < 640, H = small ? 620 : fs ? Math.max(500, innerHeight - 70) : W >= 900 ? Math.max(560, innerHeight - 200) : 560, dpr = Math.min(2, devicePixelRatio || 1);
     cv.style.height = `${H}px`;
     for (const c of [cv, stat]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -208,7 +209,7 @@ export function mountNet(root, data) {
       ctx.shadowColor = C.green; ctx.shadowBlur = 14 * a + 4; ctx.strokeStyle = `rgba(182,243,106,${a.toFixed(3)})`; ctx.lineWidth = 2;
       ctx.strokeRect(x - 1, y - 10, G.Rw - 12, 20); ctx.shadowBlur = 0;
       // barre de défilement automatique
-      root.querySelector('.nn-prog i').style.transform = `scaleX(${auto ? Math.min(1, (now - autoT) / 6000) : 0})`;
+      root.querySelector('.nn-prog i').style.transform = `scaleX(${auto ? Math.min(1, (now - autoT) / hold) : 0})`;
     }
     // neurones : plus clairs quand ils sont actifs, respiration légère
     G.L.slice(0, 4).forEach((A, l) => {
@@ -231,9 +232,9 @@ export function mountNet(root, data) {
     if (!reduce) raf = requestAnimationFrame(frame);
   }
   const kick = () => { if (!raf && visible) raf = requestAnimationFrame(frame); };
-  const select = (j) => { sel = (j + markets.length) % markets.length; parts.length = 0; rings.length = 0; autoT = performance.now(); layout(true); kick(); };
+  const select = (j) => { hold = 6000; sel = (j + markets.length) % markets.length; parts.length = 0; rings.length = 0; autoT = performance.now(); layout(true); kick(); };
 
-  root.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => { netIdx = (netIdx + Number(b.dataset.n) + data.nets.length) % data.nets.length; parts.length = 0; rings.length = 0; layout(true); kick(); }));
+  root.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => { netIdx = (netIdx + Number(b.dataset.n) + data.nets.length) % data.nets.length; parts.length = 0; rings.length = 0; autoT = performance.now(); hold = 20000; layout(true); kick(); }));
   const autoBtn = root.querySelector('.nn-auto');
   const setAuto = (v) => { auto = v; autoT = performance.now(); autoBtn.setAttribute('aria-pressed', String(v)); autoBtn.textContent = v ? '⏸ défilement' : '⏵ défilement'; };
   autoBtn.addEventListener('click', () => setAuto(!auto));
@@ -242,7 +243,7 @@ export function mountNet(root, data) {
     const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
     if (x < G.L[4].x) return;
     const j = G.L[4].y.reduce((b, yy, k) => (Math.abs(yy - y) < Math.abs(G.L[4].y[b] - y) ? k : b), 0);
-    setAuto(false); select(j);
+    select(j); hold = 20000; // reste 20 s sur le marché choisi, puis le défilement reprend
   });
   cv.addEventListener('pointermove', (ev) => { // survol d'une entrée à gauche
     if (!G || ev.pointerType === 'touch') return;
@@ -256,11 +257,21 @@ export function mountNet(root, data) {
     }
   });
   cv.addEventListener('pointerleave', () => { hover = -1; });
-  const timer = setInterval(() => { if (auto && visible && !document.hidden) select(sel + 1); }, 6000);
+  // défilement : marché suivant toutes les 6 s ; tous les 11 marchés, réseau suivant
+  const timer = setInterval(() => {
+    if (!auto || !visible || document.hidden || performance.now() - autoT < hold) return;
+    if (sel === markets.length - 1) netIdx = (netIdx + 1) % data.nets.length;
+    select(sel + 1);
+  }, 250);
+  const fsBtn = root.querySelector('.nn-fs'), card = root.closest('.nn-card');
+  fsBtn.addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : card?.requestFullscreen?.()).catch?.(() => {}));
+  const onFs = () => { fsBtn.textContent = document.fullscreenElement ? '✕ quitter' : '⛶ plein écran'; layout(); kick(); };
+  document.addEventListener('fullscreenchange', onFs);
+  addEventListener('resize', onFs);
   const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) kick(); });
   io.observe(cv);
   const ro = new ResizeObserver(() => { layout(); kick(); });
   ro.observe(root);
   layout(); kick();
-  return () => { clearInterval(timer); io.disconnect(); ro.disconnect(); cancelAnimationFrame(raf); };
+  return () => { document.removeEventListener('fullscreenchange', onFs); removeEventListener('resize', onFs); clearInterval(timer); io.disconnect(); ro.disconnect(); cancelAnimationFrame(raf); };
 }
