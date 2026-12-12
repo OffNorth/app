@@ -1,6 +1,7 @@
 // Interface de l'IA « règle + ajustement » (dépôt OffNorth/neuronal) : lit le carnet paper que le moteur Rust publie chaque
 // jour sur la branche paper-state (GitHub Actions). Lecture seule, aucune clé : fichiers publics, CORS ouvert.
 // ?src=<url de base> pour tester avec d'autres fichiers (même format : swing.json, tom.json, news.jsonl).
+import { mountNet } from './ia-net.js';
 const BASE = new URLSearchParams(location.search).get('src') || 'https://raw.githubusercontent.com/OffNorth/neuronal/paper-state/state/';
 const NAMES = { btc: 'Bitcoin', eth: 'Ethereum', sol: 'Solana', bnb: 'BNB', xrp: 'XRP', nas100: 'Nasdaq 100', spx: 'S&P 500', dow: 'Dow Jones',
   gold: 'Or', silver: 'Argent', oil: 'Pétrole', eurusd: 'Euro / dollar' };
@@ -106,20 +107,25 @@ function setup() {
     <section class="card c12"><h2>L'IA</h2>${HOW}</section>`;
 }
 
+let unmount = () => {};
 async function load() {
   $('#status').textContent = 'Chargement…';
   try {
-    const [st, ts, nl] = await Promise.all([get('swing.json'), get('tom.json').catch(() => null), get('news.jsonl', true).catch(() => null)]);
+    const [st, ts, nl, net] = await Promise.all([get('swing.json'), get('tom.json').catch(() => null), get('news.jsonl', true).catch(() => null), get('net.json').catch(() => null)]);
     if (!st) { $('#main').innerHTML = setup(); $('#status').textContent = 'En attente du premier passage'; return; }
     const age = (Date.now() / 1000 - st.last_day) / 86400;
     $('#status').innerHTML = `Dernière décision : <b>${day(st.last_day)}</b> (clôture) ${age > 2.5 ? '<span class="dn">· en retard</span>' : '<span class="up">· à jour</span>'}`;
+    unmount();
     $('#main').innerHTML = `
+      <section class="card c12 nn-card"><h2>Le réseau en direct</h2><div id="nn"></div></section>
       <section class="card c12"><h2>Compte principal — règle + ajustement IA</h2>${kpis(st)}</section>
       <section class="card c8"><h2>Positions du jour</h2>${positions(st)}</section>
       <section class="card c4"><h2>Capital</h2>${curveSVG(st.curve, st.start)}</section>
       <section class="card c6"><h2>News (observation)</h2>${news(nl)}</section>
       <section class="card c6"><h2>Tournant du mois — compte à part</h2>${tom(ts)}</section>
       <section class="card c12"><h2>L'IA</h2>${HOW}</section>`;
+    if (net) unmount = mountNet($('#nn'), net);
+    else $('#nn').innerHTML = '<p class="empty">Le réseau s\'affiche après le prochain passage du moteur (fichier net.json).</p>';
   } catch (e) {
     $('#status').innerHTML = `<span class="dn">Données indisponibles (${esc(e.message)})</span>`;
     if (!$('#main').innerHTML) $('#main').innerHTML = setup();

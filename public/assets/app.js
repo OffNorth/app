@@ -13,8 +13,8 @@ import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 import { createLiveMap } from './livemap.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 139; // à garder égal à VERSION ('v109') dans /sw.js
-const APP_VERSION = `6.0 · build ${APP_BUILD} (11/12/2026)`;
+const APP_BUILD = 140; // à garder égal à VERSION ('v109') dans /sw.js
+const APP_VERSION = `6.0 · build ${APP_BUILD} (12/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];
 const MACRO_GROUPS = ['commo', 'fx']; // matières premières, devises (dans l'onglet Indices)
