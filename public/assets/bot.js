@@ -796,6 +796,22 @@ export function createBot(ctx) {
     </section>`;
   }
 
+  /** Compte crypto à part (100 €, 24 h/24, son propre feu vert) : positions ouvertes, derniers trades, refus du feu vert. */
+  function cryptoHTML(cx) {
+    const eur = (v) => `${(Number(v) || 0).toLocaleString(ctx.locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+    const ret = (cx.value / cx.start - 1) * 100, n = cx.closed.length, w = cx.closed.filter((c) => c.pnl > 0).length;
+    const name = (sid) => (sid === 'cx_brk4h' ? '4h' : '20d');
+    const open = cx.open.length ? cx.open.map((p) => `<span>${esc(p.coin)} ${esc(t(p.side === 'long' ? 'bot.buy' : 'bot.sell'))} ${px(p.entry)} · SL ${px(p.sl)} · ${name(p.sid)} · <span class="${cls(p.unrealized)}">${p.unrealized >= 0 ? '+' : '−'}${eur(Math.abs(p.unrealized))}</span></span>`).join('<br>') : esc(t('bot.cxNone'));
+    const last = cx.closed.slice(-6).reverse().map((c) => `<span>${esc(c.coin)} ${esc(t(c.side === 'long' ? 'bot.buy' : 'bot.sell'))} · ${name(c.sid)} · <i class="${cls(c.R)}">${c.R >= 0 ? '+' : ''}${(Number(c.R) || 0).toFixed(2)} R</i></span>`).join('<br>');
+    return `<section class="tm-acct">
+      <div class="tm-ph"><span class="tm-firm tm-firm-sol">CX</span><span class="tm-ph-t">${t('bot.cxTitle', { v: cx.start })}</span><span class="tm-ph-m">${t('bot.cxOpen', { n: cx.open.length })}</span></div>
+      <div class="tm-eq"><b>${eur(cx.value)}</b><span class="${cls(ret)}">${ctx.pct(ret)}</span></div>
+      <div class="tm-sol"><div class="tm-sol-s"><div class="tm-sol-m">${open}</div></div>
+        <div class="tm-sol-s"><div class="tm-sol-m">${t('bot.solTrades', { n, w: n ? Math.round((w / n) * 100) : 0 })} · ${t('bot.cxRefused', { n: cx.refused.length })}</div>${last ? `<div class="tm-sol-m">${last}</div>` : ''}</div></div>
+      <p class="tm-sol-note">${t('bot.cxNote')}</p>
+    </section>`;
+  }
+
   /** Compte AXON (papier) : une stratégie crypto par ligne, 100 000 $ chacune. */
   function axonHTML(ax) {
     const usd = (v) => `${(Number(v) || 0).toLocaleString(ctx.locale(), { maximumFractionDigits: 0 })} $`;
@@ -1227,12 +1243,12 @@ export function createBot(ctx) {
   const groupOf = (a) => (a.firm === 'FTMO' ? 'FTMO' : a.firm === 'Lucid' ? 'Lucid' : 'prop');
   function accountsHTML() {
     const accts = st.d.accounts;
-    if (st.acct !== 'all' && st.acct !== 'perso' && !(st.acct === 'sol' && st.d.sol) && !(st.acct === 'axon' && st.axon) && !accts.some((a) => a.id === st.acct)) st.acct = 'all';
-    const cur = st.acct === 'all' ? t('bot.allAccts') : st.acct === 'perso' ? t('bot.ppTitle') : st.acct === 'sol' ? t('bot.solTitle', { v: st.d.sol.start }) : st.acct === 'axon' ? t('bot.axonTitle') : (() => { const a = accts.find((x) => x.id === st.acct); return `${a.label}`; })();
-    const n = accts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.axon ? 1 : 0);
+    if (st.acct !== 'all' && st.acct !== 'perso' && !(st.acct === 'cx' && st.d.crypto) && !(st.acct === 'sol' && st.d.sol) && !(st.acct === 'axon' && st.axon) && !accts.some((a) => a.id === st.acct)) st.acct = 'all';
+    const cur = st.acct === 'all' ? t('bot.allAccts') : st.acct === 'perso' ? t('bot.ppTitle') : st.acct === 'sol' ? t('bot.solTitle', { v: st.d.sol.start }) : st.acct === 'cx' ? t('bot.cxTitle', { v: st.d.crypto.start }) : st.acct === 'axon' ? t('bot.axonTitle') : (() => { const a = accts.find((x) => x.id === st.acct); return `${a.label}`; })();
+    const n = accts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.d.crypto ? 1 : 0) + (st.axon ? 1 : 0);
     const barH = `<div class="tm-acct-bar"><button type="button" class="tm-acct-open" data-adrawer aria-haspopup="dialog">☰ ${esc(t('bot.accounts'))} <i>${n}</i></button><span class="tm-acct-cur">${esc(cur)}</span>${st.acct !== 'all' ? `<button type="button" class="tm-acct-all" data-acct="all">${esc(t('bot.allAccts'))}</button>` : ''}</div>`;
     const shown = st.acct === 'all' ? accts : accts.filter((a) => a.id === st.acct);
-    const cards = shown.map(accountHTML).join('') + (st.d.sol && (st.acct === 'all' || st.acct === 'sol') ? solHTML(st.d.sol) : '')
+    const cards = shown.map(accountHTML).join('') + (st.d.crypto && (st.acct === 'all' || st.acct === 'cx') ? cryptoHTML(st.d.crypto) : '') + (st.d.sol && (st.acct === 'all' || st.acct === 'sol') ? solHTML(st.d.sol) : '')
       + (st.axon && (st.acct === 'all' || st.acct === 'axon') ? axonHTML(st.axon) : '')
       + (st.d.portfolio && (st.acct === 'all' || st.acct === 'perso') ? portfolioHTML(st.d.portfolio) : '');
     return barH + (cards || `<p class="tm-empty">${t('bot.noAcct')}</p>`);
@@ -1263,6 +1279,11 @@ export function createBot(ctx) {
       return `<div class="tm-dgrp">Solana</div><button type="button" class="tm-drow${st.acct === 'sol' ? ' on' : ''}" data-acct="sol" aria-pressed="${st.acct === 'sol'}"><span class="tm-drow-h"><span class="tm-firm tm-firm-sol">SOL</span><b>${esc(t('bot.solTitle', { v: st.d.sol.start }))}</b><span class="tm-drow-v">${tot.toFixed(2)} € <i class="${cls(r)}">${ctx.pct(r)}</i></span></span>
         <span class="tm-drow-m">${st.d.sol.strategies.map((x) => `${esc(x.sid)} ${(x.equity || 0).toFixed(2)} €${x.open ? ' ●' : ''}`).join(' · ')}</span></button>`;
     })() : '';
+    const cx = st.d.crypto ? (() => {
+      const c = st.d.crypto, r = (c.value / c.start - 1) * 100;
+      return `<div class="tm-dgrp">Crypto</div><button type="button" class="tm-drow${st.acct === 'cx' ? ' on' : ''}" data-acct="cx" aria-pressed="${st.acct === 'cx'}"><span class="tm-drow-h"><span class="tm-firm tm-firm-sol">CX</span><b>${esc(t('bot.cxTitle', { v: c.start }))}</b><span class="tm-drow-v ${cls(r)}">${(Number(c.value) || 0).toFixed(2)} € · ${ctx.pct(r)}</span></span>
+        <span class="tm-drow-m">${c.open.map((p) => `${esc(p.coin)} ${p.side === 'long' ? '▲' : '▼'}`).join(' · ') || esc(t('bot.cxNone'))}</span></button>`;
+    })() : '';
     const axon = st.axon ? (() => {
       const tot = st.axon.strategies.reduce((s2, x) => s2 + x.equity, 0), r = (tot / (st.axon.start * st.axon.strategies.length) - 1) * 100;
       return `<div class="tm-dgrp">AXON</div><button type="button" class="tm-drow${st.acct === 'axon' ? ' on' : ''}" data-acct="axon" aria-pressed="${st.acct === 'axon'}"><span class="tm-drow-h"><span class="tm-firm tm-firm-axon">AXON</span><b>${esc(t('bot.axonTitle'))}</b><span class="tm-drow-v">${Math.round(tot).toLocaleString(ctx.locale())} $ <i class="${cls(r)}">${ctx.pct(r)}</i></span></span>
@@ -1272,8 +1293,8 @@ export function createBot(ctx) {
     d.innerHTML = `<div class="tm-drawer-bg" data-dclose></div>
       <div class="tm-drawer-panel" role="dialog" aria-modal="true" aria-label="${esc(t('bot.accounts'))}">
         <div class="tm-drawer-h"><b>${esc(t('bot.accounts'))}</b><button type="button" class="tm-drawer-x" data-dclose aria-label="${esc(t('bot.acctsClose'))}">✕</button></div>
-        <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.axon ? 1 : 0)}</span></span></button>
-        ${axon}${list}${sol}${perso}
+        <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0) + (st.d.crypto ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.axon ? 1 : 0)}</span></span></button>
+        ${axon}${list}${cx}${sol}${perso}
       </div>`;
   }
 
