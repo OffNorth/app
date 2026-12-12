@@ -362,7 +362,9 @@ export function createBot(ctx) {
   }
 
   // Libellé court d'un compte : « Lucid financé », « Lucid journalier », « Lucid intraday » (2 évaluations Lucid)
-  const tagOf = (a) => { const g = a.tag || (a.id === 'lucidf' ? 'funded' : ''); return g === 'funded' ? t('bot.fundedShort') : g === 'daily' ? t('bot.tagDaily') : g === 'intraday' ? t('bot.tagIntraday') : g === 'combined' ? t('bot.tagCombined') : g === 'aggressive' ? t('bot.tagAggressive') : g === 'safe' ? t('bot.tagSafe') : g === 'top6' ? t('bot.tagTop6') : g === 'claude' ? t('bot.tagClaude') : g === 'top10' ? t('bot.tagTop10') : ''; };
+  // plans d'une même firme (v144) : MFFU Builder / Rapid EOD / Pro, LucidPro / LucidDaily
+  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily' };
+  const tagOf = (a) => { if (PLAN[a.id]) return PLAN[a.id]; const g = a.tag || (a.id === 'lucidf' ? 'funded' : ''); return g === 'funded' ? t('bot.fundedShort') : g === 'daily' ? t('bot.tagDaily') : g === 'intraday' ? t('bot.tagIntraday') : g === 'combined' ? t('bot.tagCombined') : g === 'aggressive' ? t('bot.tagAggressive') : g === 'safe' ? t('bot.tagSafe') : g === 'top6' ? t('bot.tagTop6') : g === 'claude' ? t('bot.tagClaude') : g === 'top10' ? t('bot.tagTop10') : ''; };
   const acctName = (a) => (tagOf(a) ? `${a.firm} ${tagOf(a)}` : a.firm);
   const positionsOn = (market) => (st.d?.accounts || []).flatMap((a) => a.open.filter((p) => p.market === market).map((p) => ({ ...p, acct: acctName(a) })));
   const allOpen = () => (st.d?.accounts || []).flatMap((a) => a.open.map((p) => ({ a, p })));
@@ -1240,7 +1242,7 @@ export function createBot(ctx) {
   // Compte affiché : 'all' (tous) ou l'id d'un compte ; gardé d'une visite à l'autre
   const ACCT_KEY = 'marches:botAcct';
   if (st.acct === undefined) { try { st.acct = localStorage.getItem(ACCT_KEY) || 'all'; } catch { st.acct = 'all'; } }
-  const groupOf = (a) => (a.firm === 'FTMO' ? 'FTMO' : a.firm === 'Lucid' ? 'Lucid' : 'prop');
+  const groupOf = (a) => (a.firm === 'FTMO' ? 'FTMO' : /^Lucid/.test(a.firm || '') ? 'Lucid' : 'prop');
   function accountsHTML() {
     const accts = st.d.accounts;
     if (st.acct !== 'all' && st.acct !== 'perso' && !(st.acct === 'cx' && st.d.crypto) && !(st.acct === 'sol' && st.d.sol) && !(st.acct === 'axon' && st.axon) && !accts.some((a) => a.id === st.acct)) st.acct = 'all';

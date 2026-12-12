@@ -1038,8 +1038,8 @@ body.tv .ticker { display: none; }
 .tm-drow-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tm-acct { background: var(--tm-bg1); min-width: 0; }
 .tm-firm { font-family: var(--tm-mono); font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 1px 5px; color: #9ec2ff; border: 1px solid #284a7a; background: #0e1a2b; }
-.tm-firm-lucid, .tm-firm-lucid2, .tm-firm-lucid3, .tm-firm-lucid4, .tm-firm-lucid5, .tm-firm-lucid6, .tm-firm-lucidf { color: #ff9ecf; border-color: #7a3a5e; background: #2b1220; }
-.tm-firm-bulenox, .tm-firm-bulenox6, .tm-firm-topstep, .tm-firm-apex, .tm-firm-tradeify, .tm-firm-mffu { color: #ffc58a; border-color: #7a5428; background: #2b1d0e; }
+.tm-firm-lucid, .tm-firm-lucid2, .tm-firm-lucid3, .tm-firm-lucid4, .tm-firm-lucid5, .tm-firm-lucid6, .tm-firm-lucidf, .tm-firm-lucidpro, .tm-firm-luciddaily { color: #ff9ecf; border-color: #7a3a5e; background: #2b1220; }
+.tm-firm-bulenox, .tm-firm-bulenox6, .tm-firm-topstep, .tm-firm-apex, .tm-firm-tradeify, .tm-firm-mffu, .tm-firm-mffur, .tm-firm-mffup { color: #ffc58a; border-color: #7a5428; background: #2b1d0e; }
 .tm-sol { display: grid; gap: 1px; background: var(--tm-line); border-top: 1px solid var(--tm-line); }
 .tm-sol-s { background: var(--tm-bg1, var(--tm-bg)); padding: 7px 10px; display: grid; gap: 2px; }
 .tm-sol-h { display: flex; justify-content: space-between; gap: 8px; font: 12px var(--tm-mono); }
