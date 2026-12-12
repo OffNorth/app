@@ -811,6 +811,22 @@ export function createBot(ctx) {
       <div class="tm-sol"><div class="tm-sol-s"><div class="tm-sol-m">${open}</div></div>
         <div class="tm-sol-s"><div class="tm-sol-m">${t('bot.solTrades', { n, w: n ? Math.round((w / n) * 100) : 0 })} · ${t('bot.cxRefused', { n: cx.refused.length })}</div>${last ? `<div class="tm-sol-m">${last}</div>` : ''}</div></div>
       <p class="tm-sol-note">${t('bot.cxNote')}</p>
+    </section>${(cx.props || []).map(cxPropHTML).join('')}`;
+  }
+  /** Comptes Crypto Fund Trader « Break » 50K (v145) : mêmes signaux que le compte crypto, règles de la prop firm. */
+  function cxPropHTML(x) {
+    const usd = (v) => `${Math.round(Number(v) || 0).toLocaleString(ctx.locale())} $`;
+    const ret = (x.value / x.cap - 1) * 100;
+    const room = Math.max(0, Math.min(100, ((x.value - x.floor) / Math.max(1, x.cap - x.floor + (x.target || 0))) * 100));
+    const line = x.phase === 'eval' ? t('bot.cxpEval', { a: x.attempt, p: x.passes, l: x.fails, c: usd(x.cost) }) : t('bot.cxpFunded', { a: x.attempt, n: x.payouts, v: usd(x.paid), l: x.fails, c: usd(x.cost) });
+    const last = (x.closed || []).slice(-5).reverse().map((c) => `<span>${esc(c.coin)} ${esc(t(c.side === 'long' ? 'bot.buy' : 'bot.sell'))} · <i class="${cls(c.pnl)}">${c.pnl >= 0 ? '+' : '−'}${usd(Math.abs(c.pnl))}</i></span>`).join('<br>');
+    return `<section class="tm-acct">
+      <div class="tm-ph"><span class="tm-firm tm-firm-cft">CFT</span><span class="tm-ph-t">${esc(x.label)}</span><span class="tm-ph-m">${t('bot.cxOpen', { n: x.open })}</span></div>
+      <div class="tm-eq"><b>${usd(x.value)}</b><span class="${cls(ret)}">${ctx.pct(ret)}</span></div>
+      <div class="tm-sol"><div class="tm-sol-s"><div class="tm-sol-m">${t('bot.cxpFloor', { v: usd(x.floor) })}${x.target ? ` · ${t('bot.cxpTarget', { v: usd(x.cap + x.target) })}` : ''}</div>
+        <div class="tm-sol-m"><progress max="100" value="${room.toFixed(0)}" style="width:100%"></progress></div><div class="tm-sol-m">${line}</div></div>
+        ${last ? `<div class="tm-sol-s"><div class="tm-sol-m">${last}</div></div>` : ''}</div>
+      <p class="tm-sol-note">${t('bot.cxpNote')}</p>
     </section>`;
   }
 

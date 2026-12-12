@@ -1051,6 +1051,7 @@ body.tv .ticker { display: none; }
 .tm-firm-axon { color: #ff7ab8; border-color: #8a2a5a; background: #2a0e1c; }
 .tm-firm-llm { color: #8fd0ff; border-color: #2a5a8a; background: #0e1c2e; }
 .tm-firm-sol { color: #d9b8ff; border-color: #5a3d8a; background: #1c1230; }
+.tm-firm-cft { color: #7ee0d0; border-color: #2a6a60; background: #0c221f; }
 .tm-firm-perso { color: #8fe0b8; border-color: #2a5a44; background: #0e2018; }
 .tm-eq { display: flex; align-items: baseline; gap: 10px; padding: 8px 10px 4px; font-family: var(--tm-mono); }
 .tm-eq b { font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
