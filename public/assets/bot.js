@@ -1262,13 +1262,30 @@ export function createBot(ctx) {
   const ACCT_KEY = 'marches:botAcct';
   if (st.acct === undefined) { try { st.acct = localStorage.getItem(ACCT_KEY) || 'all'; } catch { st.acct = 'all'; } }
   const groupOf = (a) => (a.firm === 'FTMO' ? 'FTMO' : /^Lucid/.test(a.firm || '') ? 'Lucid' : 'prop');
+  // Tri des comptes (tiroir et cartes « tous les comptes ») : par prop firm ou par type de compte, gardé d'une visite à l'autre
+  const SORT_KEY = 'marches:botAcctSort';
+  const acctSort = () => (lsGet(SORT_KEY) === 'type' ? 'type' : 'firm');
+  const firmOf = (a) => (/^Lucid/.test(a.firm || '') ? 'Lucid' : a.firm === 'MyFundedFutures' ? 'MFFU' : a.firm || '—');
+  const typeOf = (a) => (['LLM', 'AI stocks'].includes(a.firm) ? 'ai' : a.tag === 'ultra' || /Ultra Prime/.test(a.label || '') ? 'ultra' : a.tag === 'top6' || a.tag === 'top10' ? 'top'
+    : ['claude', 'extreme'].includes(a.tag) || a.id === 'lucid1' ? 'special' : a.tag === 'funded' || a.fundedOnly ? 'funded' : 'std');
+  const TYPE_ORDER = ['ultra', 'std', 'top', 'special', 'funded', 'ai'];
+  const FIRM_ORDER = ['FTMO', 'Topstep', 'MFFU', 'Apex', 'Bulenox', 'Lucid', 'Tradeify'];
+  function acctGroups() {
+    const by = acctSort(), m = new Map();
+    for (const a of st.d.accounts) { const k = by === 'type' ? typeOf(a) : firmOf(a); if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
+    const ord = by === 'type' ? TYPE_ORDER : FIRM_ORDER, rank = (k) => (ord.includes(k) ? ord.indexOf(k) : 99);
+    // dans un groupe : par prop firm puis nom (par type), par type puis nom (par firme)
+    for (const xs of m.values()) xs.sort((a, b) => (by === 'type' ? firmOf(a).localeCompare(firmOf(b)) : TYPE_ORDER.indexOf(typeOf(a)) - TYPE_ORDER.indexOf(typeOf(b))) || (a.label || '').localeCompare(b.label || ''));
+    return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]))
+      .map(([k, xs]) => [by === 'type' ? t(`bot.type_${k}`) : k, xs]);
+  }
   function accountsHTML() {
     const accts = st.d.accounts;
     if (st.acct !== 'all' && st.acct !== 'perso' && !(st.acct === 'cx' && st.d.crypto) && !(st.acct === 'sol' && st.d.sol) && !(st.acct === 'axon' && st.axon) && !accts.some((a) => a.id === st.acct)) st.acct = 'all';
     const cur = st.acct === 'all' ? t('bot.allAccts') : st.acct === 'perso' ? t('bot.ppTitle') : st.acct === 'sol' ? t('bot.solTitle', { v: st.d.sol.start }) : st.acct === 'cx' ? t('bot.cxTitle', { v: st.d.crypto.start }) : st.acct === 'axon' ? t('bot.axonTitle') : (() => { const a = accts.find((x) => x.id === st.acct); return `${a.label}`; })();
     const n = accts.length + (st.d.portfolio ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.d.crypto ? 1 : 0) + (st.axon ? 1 : 0);
     const barH = `<div class="tm-acct-bar"><button type="button" class="tm-acct-open" data-adrawer aria-haspopup="dialog">☰ ${esc(t('bot.accounts'))} <i>${n}</i></button><span class="tm-acct-cur">${esc(cur)}</span>${st.acct !== 'all' ? `<button type="button" class="tm-acct-all" data-acct="all">${esc(t('bot.allAccts'))}</button>` : ''}</div>`;
-    const shown = st.acct === 'all' ? accts : accts.filter((a) => a.id === st.acct);
+    const shown = st.acct === 'all' ? acctGroups().flatMap(([, xs]) => xs) : accts.filter((a) => a.id === st.acct);
     const cards = shown.map(accountHTML).join('') + (st.d.crypto && (st.acct === 'all' || st.acct === 'cx') ? cryptoHTML(st.d.crypto) : '') + (st.d.sol && (st.acct === 'all' || st.acct === 'sol') ? solHTML(st.d.sol) : '')
       + (st.axon && (st.acct === 'all' || st.acct === 'axon') ? axonHTML(st.axon) : '')
       + (st.d.portfolio && (st.acct === 'all' || st.acct === 'perso') ? portfolioHTML(st.d.portfolio) : '');
@@ -1290,11 +1307,9 @@ export function createBot(ctx) {
         ${prog !== null ? `<span class="tm-drow-bars">${bar(prog / 100, 'up')}${bar(used / 100, used > 60 ? 'dn' : used > 30 ? 'wn' : 'up')}</span>` : ''}
       </button>`;
     };
-    const groups = [['FTMO', 'FTMO'], ['Lucid', 'Lucid'], ['prop', t('bot.drawerProp')]];
-    const list = groups.map(([g, title]) => {
-      const xs = st.d.accounts.filter((a) => groupOf(a) === g);
-      return xs.length ? `<div class="tm-dgrp">${esc(title)}</div>${xs.map(row).join('')}` : '';
-    }).join('');
+    const list = acctGroups().map(([title, xs]) => `<div class="tm-dgrp">${esc(title)} <i>${xs.length}</i></div>${xs.map(row).join('')}`).join('');
+    const sortBar = `<div class="tm-dsort" role="group" aria-label="${esc(t('bot.sortBy'))}"><span>${esc(t('bot.sortBy'))}</span>${[['firm', t('bot.byFirm')], ['type', t('bot.byType')]]
+      .map(([v, l]) => `<button type="button" data-dsort="${v}" aria-pressed="${acctSort() === v}">${esc(l)}</button>`).join('')}</div>`;
     const sol = st.d.sol ? (() => {
       const tot = st.d.sol.strategies.reduce((s, x) => s + (x.equity || 0), 0), r = (tot / (st.d.sol.start * st.d.sol.strategies.length) - 1) * 100;
       return `<div class="tm-dgrp">Solana</div><button type="button" class="tm-drow${st.acct === 'sol' ? ' on' : ''}" data-acct="sol" aria-pressed="${st.acct === 'sol'}"><span class="tm-drow-h"><span class="tm-firm tm-firm-sol">SOL</span><b>${esc(t('bot.solTitle', { v: st.d.sol.start }))}</b><span class="tm-drow-v">${tot.toFixed(2)} € <i class="${cls(r)}">${ctx.pct(r)}</i></span></span>
@@ -1315,7 +1330,7 @@ export function createBot(ctx) {
       <div class="tm-drawer-panel" role="dialog" aria-modal="true" aria-label="${esc(t('bot.accounts'))}">
         <div class="tm-drawer-h"><b>${esc(t('bot.accounts'))}</b><button type="button" class="tm-drawer-x" data-dclose aria-label="${esc(t('bot.acctsClose'))}">✕</button></div>
         <button type="button" class="tm-drow tm-drow-all${st.acct === 'all' ? ' on' : ''}" data-acct="all" aria-pressed="${st.acct === 'all'}"><span class="tm-drow-h"><b>${esc(t('bot.allAccts'))}</b><span class="tm-drow-v">${st.d.accounts.length + (st.d.portfolio ? 1 : 0) + (st.d.crypto ? 1 : 0) + (st.d.sol ? 1 : 0) + (st.axon ? 1 : 0)}</span></span></button>
-        ${axon}${list}${cx}${sol}${perso}
+        ${sortBar}${axon}${list}${cx}${sol}${perso}
       </div>`;
   }
 
@@ -1384,6 +1399,8 @@ export function createBot(ctx) {
       const hc = e.target.closest('[data-hacct]');
       if (hc) { st.hacct = hc.dataset.hacct; st.shown = PAGE; el.querySelector('#bot-blot').innerHTML = blotterHTML(); drawChart(); return; }
       if (e.target.closest('[data-adrawer]')) { st.drawer = true; drawerHTML(); st.el.querySelector('.tm-drawer-x')?.focus(); return; }
+      const ds = e.target.closest('[data-dsort]');
+      if (ds) { lsSet(SORT_KEY, ds.dataset.dsort); drawerHTML(); st.el.querySelector('#bot-accts').innerHTML = accountsHTML(); return; }
       if (e.target.closest('[data-dclose]')) { st.drawer = false; drawerHTML(); st.el.querySelector('[data-adrawer]')?.focus(); return; }
       const ac = e.target.closest('[data-acct]');
       if (ac) {
