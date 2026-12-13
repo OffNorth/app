@@ -10,16 +10,25 @@ const grp = (m) => GROUP[m] || 'idx'; // indices et actions américaines : un se
 // médians pour la réussir, bought = évaluations achetées / an, cost = prix d'une évaluation, lost = comptes financés perdus / an,
 // pay = retraits / an, net = gain net médian. warn : prix ou plafond de retrait non confirmés (probablement optimiste).
 export const FIRMS = [
-  { id: 'topstep', name: 'Topstep', ok30: 57, med: 46, bought: 4.1, cost: 49, lost: 1.5, pay: 14997, net: 14803 },
+  { id: 'mffupu', name: 'MFFU Pro Ultra Prime', ok30: 28, med: 10, bought: 27.9, cost: 133, lost: 7.1, pay: 48153, net: 43688, warn: true },
+  { id: 'topstepu', name: 'Topstep Ultra Prime', ok30: 30, med: 9, bought: 11.4, cost: 49, lost: 2.3, pay: 29517, net: 30863 },
+  { id: 'mffuru', name: 'MFFU Rapid EOD Ultra Prime', ok30: 21, med: 22, bought: 26, cost: 138, lost: 4.7, pay: 25163, net: 21102, warn: true },
+  { id: 'luciddailyu', name: 'LucidDaily Ultra Prime', ok30: 30, med: 9, bought: 15.6, cost: 108, lost: 3.9, pay: 17094, net: 15133, warn: true },
   { id: 'mffup', name: 'MFFU Pro', ok30: 57, med: 46, bought: 5.9, cost: 133, lost: 2.8, pay: 16319, net: 15052, warn: true },
+  { id: 'topstep', name: 'Topstep', ok30: 57, med: 46, bought: 4.1, cost: 49, lost: 1.5, pay: 14997, net: 14803 },
   { id: 'mffur', name: 'MFFU Rapid EOD', ok30: 54, med: 53, bought: 5.6, cost: 138, lost: 2.5, pay: 12839, net: 11456, warn: true },
+  { id: 'apexu', name: 'Apex Ultra Prime', ok30: 34, med: 8, bought: 8.1, cost: 60, lost: 1.7, pay: 8880, net: 9220 },
+  { id: 'mffuu', name: 'MFFU Builder Ultra Prime', ok30: 34, med: 8, bought: 7.9, cost: 92, lost: 1.6, pay: 7190, net: 7264 },
   { id: 'luciddaily', name: 'LucidDaily', ok30: 53, med: 52, bought: 3.6, cost: 108, lost: 1.0, pay: 6134, net: 5723, warn: true },
-  { id: 'bulenoxu', name: 'Bulenox Ultra Prime', ok30: 37, med: 5, bought: 6.2, cost: 19, lost: 1.3, pay: 4907, net: 5248 },
   { id: 'apex', name: 'Apex', ok30: 36, med: 50, bought: 6.1, cost: 60, lost: 1.4, pay: 5277, net: 5580 },
+  { id: 'bulenoxu', name: 'Bulenox Ultra Prime', ok30: 37, med: 5, bought: 6.2, cost: 19, lost: 1.3, pay: 4907, net: 5248 },
   { id: 'mffu', name: 'MFFU Builder', ok30: 56, med: 45, bought: 3.9, cost: 92, lost: 1.3, pay: 5099, net: 4708 },
+  { id: 'lucidu', name: 'LucidFlex Ultra Prime', ok30: 41, med: 29, bought: 10.5, cost: 136, lost: 3.7, pay: 5939, net: 4485 },
+  { id: 'lucidprou', name: 'LucidPro Ultra Prime', ok30: 35, med: 5, bought: 6, cost: 172, lost: 1.1, pay: 5172, net: 4196 },
   { id: 'bulenox', name: 'Bulenox', ok30: 50, med: 33, bought: 3.9, cost: 19, lost: 1.1, pay: 3238, net: 3524 },
   { id: 'lucidpro', name: 'LucidPro', ok30: 53, med: 52, bought: 3.4, cost: 172, lost: 0.9, pay: 3408, net: 2912 },
   { id: 'lucid5', name: 'LucidFlex', ok30: 64, med: 61, bought: 4.3, cost: 136, lost: 2.1, pay: 3020, net: 2410 },
+  { id: 'tradeifyu', name: 'Tradeify Ultra Prime', ok30: 33, med: 12, bought: 8.6, cost: 99, lost: 2.1, pay: 2573, net: 1666 },
   { id: 'tradeify', name: 'Tradeify', ok30: 41, med: 31, bought: 6.7, cost: 99, lost: 2.1, pay: 2010, net: 1152 },
 ];
 const PALETTE = ['#b197fc', '#2ebd85', '#f6a609', '#4aa3ff', '#f6465d', '#e879f9', '#14b8a6', '#a3a3a3', '#f97316', '#84cc16', '#38bdf8', '#fb7185'];

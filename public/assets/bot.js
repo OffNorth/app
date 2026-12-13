@@ -364,7 +364,7 @@ export function createBot(ctx) {
 
   // Libellé court d'un compte : « Lucid financé », « Lucid journalier », « Lucid intraday » (2 évaluations Lucid)
   // plans d'une même firme (v144) : MFFU Builder / Rapid EOD / Pro, LucidPro / LucidDaily
-  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily', bulenoxu: 'Ultra Prime 💎' };
+  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily', bulenoxu: 'Ultra Prime 💎', topstepu: 'Ultra Prime 💎', apexu: 'Ultra Prime 💎', tradeifyu: 'Ultra Prime 💎', mffuu: 'Builder Ultra Prime 💎', mffuru: 'Rapid EOD Ultra Prime 💎', mffupu: 'Pro Ultra Prime 💎', lucidprou: 'Pro Ultra Prime 💎', luciddailyu: 'Daily Ultra Prime 💎', lucidu: 'Flex Ultra Prime 💎' };
   const tagOf = (a) => { if (PLAN[a.id]) return PLAN[a.id]; const g = a.tag || (a.id === 'lucidf' ? 'funded' : ''); return g === 'funded' ? t('bot.fundedShort') : g === 'daily' ? t('bot.tagDaily') : g === 'intraday' ? t('bot.tagIntraday') : g === 'combined' ? t('bot.tagCombined') : g === 'aggressive' ? t('bot.tagAggressive') : g === 'safe' ? t('bot.tagSafe') : g === 'top6' ? t('bot.tagTop6') : g === 'claude' ? t('bot.tagClaude') : g === 'top10' ? t('bot.tagTop10') : ''; };
   const acctName = (a) => (tagOf(a) ? `${a.firm} ${tagOf(a)}` : a.firm);
   const positionsOn = (market) => (st.d?.accounts || []).flatMap((a) => a.open.filter((p) => p.market === market).map((p) => ({ ...p, acct: acctName(a) })));
