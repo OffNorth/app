@@ -1,0 +1,219 @@
+/* Monte Carlo animé : rejoue un parcours d'un an enregistré par la simulation du bot
+   (scripts/year-mc.js, mêmes règles que le bot), trade par trade, avec les passages
+   évaluation → financé → retraits → compte perdu → nouvelle évaluation. */
+
+const SPEEDS = [4, 15, 45]; // jours simulés par seconde
+
+export function createMcSim({ t, esc }) {
+  const S = { list: null, cur: null, data: {}, path: -1, day: 0, speed: 1, playing: false, raf: 0, last: 0, el: null, model: null, err: false };
+  const fmt = (v) => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
+  const sgn = (v) => (v > 0 ? '+' : '') + fmt(v);
+  const cl = (v) => (v > 0 ? 'mcs-up' : v < 0 ? 'mcs-dn' : '');
+
+  function loadList() {
+    if (S.list || S.loadingList) return;
+    S.loadingList = true;
+    fetch('/data/mc/index.json').then((r) => r.json()).then((j) => { S.list = j.accounts; if (!S.cur) S.cur = S.list[0]?.id; loadAcct(S.cur); })
+      .catch(() => { S.err = true; paint(); });
+  }
+  function loadAcct(id) {
+    if (!id) return;
+    if (S.data[id]) { paint(); return; }
+    paint();
+    fetch(`/data/mc/${id}.json`).then((r) => r.json()).then((j) => { S.data[id] = j; if (S.cur === id) { S.path = -1; S.model = null; paint(); } })
+      .catch(() => { S.err = true; paint(); });
+  }
+
+  /* Construit le parcours : segments de solde (évaluation / financé), marqueurs, courbe du gain net, liste des trades */
+  function build(d, p) {
+    const segs = [], marks = [], net = [[0, 0]], trades = [];
+    let seg = null, n = 0, nb = 0, np = 0, nf = 0, nw = 0, nl = 0, paid = 0;
+    for (const e of p.ev) {
+      const [k, day] = e;
+      if (k === 'B') { nb++; n -= e[2]; net.push([day, n]); seg = { ph: 'e', no: nb, pts: [[day, d.cap]] }; segs.push(seg); marks.push({ k, day, v: e[2] }); }
+      else if (k === 'T') {
+        const [, , m, s, side, gain, bal, ph] = e;
+        seg?.pts.push([day, bal]);
+        trades.push({ day, m: d.M[m], s: d.S[s], side, gain, bal, ph, no: seg?.no });
+      } else if (k === 'P' || k === 'F' || k === 'X') {
+        if (k === 'P') np++; else if (k === 'F') nf++;
+        marks.push({ k, day, bal: seg?.pts.at(-1)[1], why: e[2] });
+      } else if (k === 'S') { seg = { ph: 'f', no: np, pts: [[day, d.cap]] }; segs.push(seg); marks.push({ k, day }); }
+      else if (k === 'W') {
+        nw++; paid += e[3]; n += e[3]; net.push([day, n]);
+        const b = (seg?.pts.at(-1)[1] ?? d.cap) - e[2];
+        seg?.pts.push([day, b]);
+        marks.push({ k, day, v: e[2], mine: e[3], bal: b });
+      } else if (k === 'L') { nl++; marks.push({ k, day, bal: seg?.pts.at(-1)[1], why: e[2] }); }
+    }
+    net.push([d.days, n]);
+    let lo = d.cap, hi = d.cap;
+    for (const s of segs) for (const [, b] of s.pts) { lo = Math.min(lo, b); hi = Math.max(hi, b); }
+    lo = Math.min(lo, d.cap - (d.maxLoss || 2000)); hi = Math.max(hi, d.cap + (d.target || 3000));
+    let nlo = 0, nhi = 0;
+    for (const [, v] of net) { nlo = Math.min(nlo, v); nhi = Math.max(nhi, v); }
+    return { segs, marks, net, trades, tot: { nb, np, nf, nw, nl, paid, net: n }, lo, hi, nlo, nhi: Math.max(nhi, 1) };
+  }
+
+  /* ---------- affichage ---------- */
+  const W = 760, H1 = 230, H2 = 90, PADL = 58, PADR = 10;
+  const xOf = (d, day) => PADL + ((W - PADL - PADR) * day) / d.days;
+
+  function shell() {
+    if (S.err) return `<p class="tm-empty">${esc(t('mc.err'))}</p>`;
+    if (!S.list) return `<p class="tm-empty">${esc(t('mc.loading'))}</p>`;
+    const d = S.data[S.cur];
+    const opts = S.list.map((a) => `<option value="${esc(a.id)}"${a.id === S.cur ? ' selected' : ''}>${esc(a.label)} · ${esc(t('mc.medShort'))} ${fmt(a.med)}</option>`).join('');
+    const head = `<div class="mcs-top"><label class="mcs-sel">${esc(t('mc.acct'))} <select data-mcacct>${opts}</select></label>
+      <button type="button" class="mcs-go" data-mcrun>🎲 ${esc(t('mc.run'))}</button></div>`;
+    if (!d) return head + `<p class="tm-empty">${esc(t('mc.loading'))}</p>`;
+    const st = d.stats;
+    const tiles = [[t('mc.med'), fmt(st.med), cl(st.med)], [t('mc.p10'), fmt(st.p10), cl(st.p10)], [t('mc.p90'), fmt(st.p90), cl(st.p90)], [t('mc.pos'), `${st.pos} %`, ''],
+      [t('mc.first'), `${st.firstPass} %`, ''], [t('mc.passDays'), Number.isFinite(st.passDays) ? t('mc.days', { n: st.passDays }) : '—', ''], [t('mc.pays'), String(st.nPay), ''], [t('mc.bought'), `${st.bought} × ${fmt(d.price)}`, '']]
+      .map(([k, v, c]) => `<div class="mcs-tile"><span>${esc(k)}</span><b class="${c}">${esc(v)}</b></div>`).join('');
+    return `${head}<div class="mcs-tiles">${tiles}</div>
+      <div class="mcs-hist">${histSVG(d)}</div>
+      <div class="mcs-stage" data-mcstage>${S.path < 0 ? `<p class="mcs-hint">${esc(t('mc.hint', { n: d.paths.length, m: st.paths }))}</p>` : ''}</div>
+      <p class="mcs-note">${esc(t('mc.note', { n: d.paths.length, m: st.paths, g: d.gen }))}</p>`;
+  }
+
+  function histSVG(d) {
+    const nets = d.nets, lo = nets[Math.floor(nets.length * 0.01)], hi = nets[Math.floor(nets.length * 0.99)];
+    const B = 40, step = (hi - lo) / B || 1, bins = Array(B).fill(0);
+    for (const v of nets) bins[Math.max(0, Math.min(B - 1, Math.floor((v - lo) / step)))]++;
+    const mx = Math.max(...bins), w = 760, h = 70, bw = w / B;
+    const bars = bins.map((c, i) => { const x0 = lo + i * step, bh = (h - 14) * c / mx; return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(h - 12 - bh).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${bh.toFixed(1)}" class="${x0 + step / 2 >= 0 ? 'mcs-hb-up' : 'mcs-hb-dn'}"/>`; }).join('');
+    const xv = (v) => ((v - lo) / (hi - lo)) * w;
+    const zero = lo < 0 && hi > 0 ? `<line x1="${xv(0)}" x2="${xv(0)}" y1="0" y2="${h - 12}" class="mcs-zero"/>` : '';
+    const cur = S.path >= 0 && S.cur ? d.paths[S.path]?.net : null;
+    const mk = cur != null ? `<line x1="${xv(Math.max(lo, Math.min(hi, cur)))}" x2="${xv(Math.max(lo, Math.min(hi, cur)))}" y1="0" y2="${h - 12}" class="mcs-curline"/>` : '';
+    return `<div class="mcs-cap">${esc(t('mc.histT', { m: d.stats.paths }))}</div><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(t('mc.histT', { m: d.stats.paths }))}">${bars}${zero}${mk}
+      <text x="2" y="${h - 1}" class="mcs-ax">${fmt(lo)}</text><text x="${w - 2}" y="${h - 1}" text-anchor="end" class="mcs-ax">${fmt(hi)}</text></svg>`;
+  }
+
+  function stageHTML() {
+    const d = S.data[S.cur], M = S.model;
+    const ctrl = `<div class="mcs-ctrl"><button type="button" data-mcplay>${S.playing ? '⏸' : '▶'}</button>
+      ${SPEEDS.map((v, i) => `<button type="button" data-mcspd="${i}" aria-pressed="${S.speed === i}">×${[1, 4, 12][i]}</button>`).join('')}
+      <button type="button" data-mcend>⏭ ${esc(t('mc.end'))}</button><span class="mcs-pno">${esc(t('mc.pathNo', { i: S.path + 1, n: d.paths.length }))}</span></div>`;
+    const months = Array.from({ length: 13 }, (_, i) => { const x = xOf(d, (i * d.days) / 12); return `<line x1="${x}" x2="${x}" y1="6" y2="${H1 - 14}" class="mcs-gv"/>${i < 12 ? `<text x="${x + 2}" y="${H1 - 3}" class="mcs-ax">${esc(t('mc.mo', { m: i + 1 }))}</text>` : ''}`; }).join('');
+    return `${ctrl}<div class="mcs-banner" data-mcban></div>
+      <svg class="mcs-svg" viewBox="0 0 ${W} ${H1}" role="img" aria-label="${esc(t('mc.balT'))}"><text x="${PADL}" y="7" class="mcs-ax mcs-ttl" dy="0">${esc(t('mc.balT'))}</text><g data-mcgrid></g>${months}<g data-mcsegs></g><g data-mcmarks></g><line data-mccur x1="0" x2="0" y1="6" y2="${H1 - 14}" class="mcs-cur"/></svg>
+      <svg class="mcs-svg" viewBox="0 0 ${W} ${H2}" role="img" aria-label="${esc(t('mc.netT'))}"><text x="${PADL}" y="7" class="mcs-ax mcs-ttl">${esc(t('mc.netT'))}</text><g data-mcngrid></g><path data-mcnet class="mcs-net" d=""/></svg>
+      <div class="mcs-legend"><i class="mcs-le"></i>${esc(t('mc.lgE'))} <i class="mcs-lf"></i>${esc(t('mc.lgF'))} <span>✓ ${esc(t('mc.lgP'))}</span> <span>✗ ${esc(t('mc.lgX'))}</span> <span>💸 ${esc(t('mc.lgW'))}</span> <span>☠ ${esc(t('mc.lgL'))}</span></div>
+      <div class="mcs-counts" data-mccount></div>
+      <div class="mcs-trades"><table><thead><tr><th>${esc(t('mc.thDay'))}</th><th>${esc(t('mc.thPh'))}</th><th>${esc(t('mc.thMk'))}</th><th>${esc(t('mc.thSt'))}</th><th>${esc(t('mc.thSide'))}</th><th>${esc(t('mc.thRes'))}</th><th>${esc(t('mc.thBal'))}</th></tr></thead><tbody data-mclog></tbody></table></div>`;
+  }
+
+  /* Dessine l'état au jour S.day (appelé à chaque image) */
+  function frame() {
+    const d = S.data[S.cur], M = S.model, root = S.el;
+    if (!d || !M || !root?.isConnected) return;
+    const D = S.day;
+    // échelles qui s'élargissent au fil de l'année (la courbe reste lisible au début)
+    let lo = d.cap - (d.maxLoss || 2000) - 200, hi = d.cap + (d.target || 3000) + 200, nlo = 0, nhi = 500;
+    for (const s of M.segs) for (const [x, b] of s.pts) { if (x > D) break; if (b < lo) lo = b; if (b > hi) hi = b; }
+    for (const [x, v] of M.net) { if (x > D) break; if (v < nlo) nlo = v; if (v > nhi) nhi = v; }
+    const yb = (b) => 10 + (H1 - 24) * (1 - (b - lo) / (hi - lo)), yn = (v) => 10 + (H2 - 20) * (1 - (v - nlo) / (nhi - nlo));
+    const gk = `${lo}|${hi}|${nlo}|${nhi}`;
+    if (gk !== S.gk) {
+      S.gk = gk;
+      const k = (v) => `${(v / 1000).toFixed(Math.abs(v) < 10000 && v % 1000 ? 1 : 0)}k`;
+      root.querySelector('[data-mcgrid]').innerHTML = [[d.cap - (d.maxLoss || 2000), 0], [d.cap, 1], [d.cap + (d.target || 3000), 0], [hi, 2]].filter(([b], i) => i < 3 || b > d.cap + (d.target || 3000) + (hi - lo) * 0.12)
+        .map(([b, z]) => `<line x1="${PADL}" x2="${W - PADR}" y1="${yb(b)}" y2="${yb(b)}" class="mcs-g${z === 1 ? ' mcs-g0' : ''}"/><text x="${PADL - 4}" y="${yb(b) + 3}" text-anchor="end" class="mcs-ax">${k(b)}</text>`).join('');
+      root.querySelector('[data-mcngrid]').innerHTML = [[0, 1], [nhi, 0], ...(nlo < 0 ? [[nlo, 0]] : [])]
+        .map(([v, z]) => `<line x1="${PADL}" x2="${W - PADR}" y1="${yn(v)}" y2="${yn(v)}" class="mcs-g${z ? ' mcs-g0' : ''}"/><text x="${PADL - 4}" y="${yn(v) + 3}" text-anchor="end" class="mcs-ax">${v ? k(v) : '0'}</text>`).join('');
+    }
+    const segs = M.segs.filter((s) => s.pts[0][0] <= D).map((s) => {
+      const pts = s.pts.filter(([x]) => x <= D);
+      return `<path class="${s.ph === 'e' ? 'mcs-se' : 'mcs-sf'}" d="${pts.map(([x, b], i) => `${i ? 'L' : 'M'}${xOf(d, x).toFixed(1)},${yb(b).toFixed(1)}`).join('')}"/>`;
+    }).join('');
+    const ic = { P: '✓', F: '✗', W: '💸', L: '☠' };
+    const marks = M.marks.filter((m) => m.day <= D && ic[m.k]).map((m) => `<text x="${xOf(d, m.day).toFixed(1)}" y="${(yb(m.bal ?? d.cap) - 6).toFixed(1)}" text-anchor="middle" class="mcs-mk mcs-mk-${m.k}">${ic[m.k]}</text>`).join('');
+    root.querySelector('[data-mcsegs]').innerHTML = segs;
+    root.querySelector('[data-mcmarks]').innerHTML = marks;
+    const cx = xOf(d, Math.min(D, d.days)), cur = root.querySelector('[data-mccur]');
+    cur.setAttribute('x1', cx); cur.setAttribute('x2', cx);
+    let nd = '', last = 0;
+    for (const [x, v] of M.net) { if (x > D) break; nd += `${nd ? 'L' : 'M'}${xOf(d, x).toFixed(1)},${yn(last).toFixed(1)}L${xOf(d, x).toFixed(1)},${yn(v).toFixed(1)}`; last = v; }
+    nd += `L${cx.toFixed(1)},${yn(last).toFixed(1)}`;
+    const np = root.querySelector('[data-mcnet]'); np.setAttribute('d', nd); np.setAttribute('class', `mcs-net ${last >= 0 ? 'mcs-net-up' : 'mcs-net-dn'}`);
+    // phase en cours
+    const segNow = [...M.segs].reverse().find((s) => s.pts[0][0] <= D);
+    const ev = M.marks.filter((m) => m.day <= D), lastEv = ev.at(-1);
+    let ph = t('mc.phWait');
+    if (segNow) {
+      const bal = segNow.pts.filter(([x]) => x <= D).at(-1)[1];
+      const closed = lastEv && ['P', 'F', 'X', 'L'].includes(lastEv.k) && lastEv.day >= segNow.pts[0][0];
+      ph = closed ? ({ P: t('mc.phPass'), F: t('mc.phFail'), X: t('mc.phOpen'), L: t('mc.phLost') }[lastEv.k])
+        : `${segNow.ph === 'e' ? t('mc.phE', { n: segNow.no }) : t('mc.phF', { n: segNow.no })} · ${t('mc.bal')} ${fmt(bal)} (${sgn(bal - d.cap)})`;
+      root.querySelector('[data-mcban]').className = `mcs-banner mcs-ban-${closed ? lastEv.k : segNow.ph}`;
+    }
+    root.querySelector('[data-mcban]').textContent = `${t('mc.day', { d: Math.min(Math.floor(D), d.days) })} · ${ph}`;
+    const c = { nb: 0, np: 0, nf: 0, nw: 0, nl: 0, paid: 0 };
+    for (const m of ev) { if (m.k === 'B') c.nb++; else if (m.k === 'P') c.np++; else if (m.k === 'F') c.nf++; else if (m.k === 'W') { c.nw++; c.paid += m.mine; } else if (m.k === 'L') c.nl++; }
+    root.querySelector('[data-mccount]').innerHTML = [[t('mc.cB'), `${c.nb} (${fmt(-c.nb * d.price)})`], [t('mc.cP'), c.np], [t('mc.cF'), c.nf], [t('mc.cW'), `${c.nw} (${fmt(c.paid)})`], [t('mc.cL'), c.nl], [t('mc.cN'), `<b class="${cl(last)}">${sgn(last)}</b>`]]
+      .map(([k, v]) => `<span>${esc(k)} <b>${typeof v === 'string' && v.startsWith('<') ? v : esc(String(v))}</b></span>`).join('');
+    // derniers trades (les plus récents en haut)
+    let nt = M.trades.length; while (nt > 0 && M.trades[nt - 1].day > D) nt--;
+    if (nt !== S.shownT) {
+      S.shownT = nt;
+      const rows = [];
+      for (let i = nt - 1; i >= Math.max(0, nt - 300); i--) {
+        const r = M.trades[i];
+        rows.push(`<tr><td>${r.day.toFixed(1)}</td><td><span class="mcs-ph mcs-ph-${r.ph}">${esc(r.ph === 'e' ? t('mc.thE', { n: r.no }) : t('mc.thF', { n: r.no }))}</span></td><td>${esc(r.m)}</td><td class="mcs-sid">${esc(r.s.split(':')[1] || r.s)}</td><td>${r.side > 0 ? '▲' : '▼'}</td><td class="${cl(r.gain)}">${sgn(r.gain)}</td><td>${fmt(r.bal)}</td></tr>`);
+      }
+      root.querySelector('[data-mclog]').innerHTML = rows.join('') || `<tr><td colspan="7" class="tm-empty">—</td></tr>`;
+    }
+  }
+
+  function tick(ts) {
+    S.raf = 0;
+    if (!S.playing || !S.el?.isConnected) { S.playing = S.playing && !!S.el?.isConnected; return; }
+    const dt = S.last ? Math.min(0.1, (ts - S.last) / 1000) : 0; S.last = ts;
+    S.day = Math.min(S.data[S.cur].days, S.day + dt * SPEEDS[S.speed]);
+    frame();
+    if (S.day >= S.data[S.cur].days) { S.playing = false; syncBtn(); return; }
+    S.raf = requestAnimationFrame(tick);
+  }
+  const play = () => { if (S.raf) cancelAnimationFrame(S.raf); S.playing = true; S.last = 0; S.raf = requestAnimationFrame(tick); syncBtn(); };
+  const syncBtn = () => { const b = S.el?.querySelector('[data-mcplay]'); if (b) b.textContent = S.playing ? '⏸' : '▶'; };
+
+  function start() {
+    const d = S.data[S.cur]; if (!d) return;
+    let k; do { k = Math.floor(Math.random() * d.paths.length); } while (d.paths.length > 1 && k === S.path);
+    S.path = k; S.model = build(d, d.paths[k]); S.day = 0; S.shownT = -1; S.gk = '';
+    paint(); play();
+  }
+
+  function paint() {
+    if (!S.el?.isConnected) return;
+    S.el.innerHTML = shell();
+    const stg = S.el.querySelector('[data-mcstage]');
+    if (stg && S.model && S.path >= 0) { stg.innerHTML = stageHTML(); S.shownT = -1; S.gk = ''; frame(); }
+  }
+
+  function onClick(e) {
+    const b = e.target.closest('[data-mcrun],[data-mcplay],[data-mcspd],[data-mcend]');
+    if (!b) return;
+    if (b.hasAttribute('data-mcrun')) start();
+    else if (b.hasAttribute('data-mcplay')) { if (S.playing) { S.playing = false; syncBtn(); } else { if (S.day >= S.data[S.cur].days) S.day = 0, S.shownT = -1; play(); } }
+    else if (b.dataset.mcspd) { S.speed = Number(b.dataset.mcspd); S.el.querySelectorAll('[data-mcspd]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }
+    else if (b.hasAttribute('data-mcend')) { S.day = S.data[S.cur].days; S.playing = false; syncBtn(); frame(); }
+  }
+  function onChange(e) {
+    const s = e.target.closest('[data-mcacct]');
+    if (!s) return;
+    S.playing = false; S.cur = s.value; S.path = -1; S.model = null; loadAcct(S.cur);
+  }
+
+  return {
+    html: () => '<div class="mcs" data-mcs></div>',
+    mount(el) {
+      if (!el) return;
+      if (S.el !== el) { el.addEventListener('click', onClick); el.addEventListener('change', onChange); }
+      S.el = el; loadList(); paint();
+      if (S.playing) play();
+    },
+  };
+}

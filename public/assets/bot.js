@@ -6,6 +6,7 @@
 // Mise en page « terminal » : bandeau d'état, liste des marchés, graphique, comptes, blotter à onglets.
 
 import { createBotX } from './botx.js';
+import { createMcSim } from './mcsim.js';
 
 const LIB = '/vendor/lightweight-charts/lightweight-charts.standalone.production.js';
 const TFS = ['1m', '5m', '15m', '1h', '1d'];
@@ -392,6 +393,7 @@ export function createBot(ctx) {
   /** Trades fermés aujourd'hui (heure locale) d'un compte, du plus ancien au plus récent. */
   const todayOf = (a) => { const t0 = dayStart(); return [...a.closed, ...archOf(a)].filter((x) => x.exitT >= t0).sort((p, q) => p.exitT - q.exitT); };
   const bx = createBotX({ st, t, esc, cls, money, signed, firm, tagOf, acctName, code, ctx, archOf, dayKey, dayStart, lsGet: (k) => lsGet(k), lsSet: (k, v) => lsSet(k, v), notifOn: () => notifOn(), needBacktest: () => needBacktest() });
+  const mcs = createMcSim({ t, esc }); // Monte Carlo animé (parcours enregistrés par la simulation du bot)
   /** Courbe du jour (gain cumulé des trades fermés, puis latent) en petit SVG. */
   function spark(vals) {
     if (vals.length < 2) return '<svg class="tm-spark" viewBox="0 0 60 18"><line x1="0" y1="9" x2="60" y2="9" class="z"/></svg>';
@@ -1180,7 +1182,7 @@ export function createBot(ctx) {
   function tabsHTML() {
     const refused = st.d?.accounts?.find((a) => a.refused)?.refused;
     const tabs = [['pos', `${t('bot.tmTabPos')} <i>${allOpen().length}</i>`], ['hist', t('bot.tmTabHist')],
-      ['cal', `📅 ${t('bot.tmTabCal')}`], ['strat', t('bot.tmTabStrat')], ['risk', `🛡️ ${t('bx.tabRisk')}`], ['fund', `💼 ${t('bx.tabFund')}`], ['cmp', `📈 ${t('bx.tabCmp')}`], ['alert', `🔔 ${t('bx.tabAlert')}`], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
+      ['cal', `📅 ${t('bot.tmTabCal')}`], ['strat', t('bot.tmTabStrat')], ['risk', `🛡️ ${t('bx.tabRisk')}`], ['fund', `💼 ${t('bx.tabFund')}`], ['cmp', `📈 ${t('bx.tabCmp')}`], ['alert', `🔔 ${t('bx.tabAlert')}`], ['mc', `🎲 ${t('mc.tab')}`], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
     const tabRow = `<div class="tm-tabs" role="tablist">${tabs.map(([v, txt]) => `<button type="button" role="tab" data-tab2="${v}" aria-selected="${st.tab === v}">${txt}</button>`).join('')}</div>`;
     if (st.tab !== 'hist' && st.tab !== 'cal' && st.tab !== 'pos') return tabRow;
     // puces : tous les comptes, ou un seul
@@ -1250,7 +1252,8 @@ export function createBot(ctx) {
         <td class="r">${px(x.entry)}</td><td class="r">${x.p}%</td><td class="r ${cls(x.pnl)}">${signed(x.pnl)}${x.state === 'open' ? ' <em>*</em>' : ''}</td></tr>`).join('')}</tbody></table>`;
   }
   function blotterHTML() {
-    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : st.tab === 'cal' ? monthCalHTML() : st.tab === 'risk' ? bx.riskTab() : st.tab === 'fund' ? bx.fundedTab() : st.tab === 'cmp' ? bx.compareTab() : st.tab === 'alert' ? bx.alertsTab() : histTable();
+    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : st.tab === 'cal' ? monthCalHTML() : st.tab === 'risk' ? bx.riskTab() : st.tab === 'fund' ? bx.fundedTab() : st.tab === 'cmp' ? bx.compareTab() : st.tab === 'alert' ? bx.alertsTab() : st.tab === 'mc' ? mcs.html() : histTable();
+    if (st.tab === 'mc') queueMicrotask(() => mcs.mount(st.el?.querySelector('[data-mcs]')));
     return `${tabsHTML()}<div class="tm-scroll">${body}</div>`;
   }
 
