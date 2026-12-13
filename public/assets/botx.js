@@ -14,6 +14,7 @@ export const FIRMS = [
   { id: 'mffup', name: 'MFFU Pro', ok30: 57, med: 46, bought: 5.9, cost: 133, lost: 2.8, pay: 16319, net: 15052, warn: true },
   { id: 'mffur', name: 'MFFU Rapid EOD', ok30: 54, med: 53, bought: 5.6, cost: 138, lost: 2.5, pay: 12839, net: 11456, warn: true },
   { id: 'luciddaily', name: 'LucidDaily', ok30: 53, med: 52, bought: 3.6, cost: 108, lost: 1.0, pay: 6134, net: 5723, warn: true },
+  { id: 'bulenoxu', name: 'Bulenox Ultra Prime', ok30: 37, med: 5, bought: 6.2, cost: 19, lost: 1.3, pay: 4907, net: 5248 },
   { id: 'apex', name: 'Apex', ok30: 36, med: 50, bought: 6.1, cost: 60, lost: 1.4, pay: 5277, net: 5580 },
   { id: 'mffu', name: 'MFFU Builder', ok30: 56, med: 45, bought: 3.9, cost: 92, lost: 1.3, pay: 5099, net: 4708 },
   { id: 'bulenox', name: 'Bulenox', ok30: 50, med: 33, bought: 3.9, cost: 19, lost: 1.1, pay: 3238, net: 3524 },
