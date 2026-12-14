@@ -327,6 +327,38 @@ export function createBot(ctx) {
     st.archLoading = false;
     if (st.el?.isConnected && st.d) { const b = st.el.querySelector('#bot-blot'); if (b && (st.tab === 'hist' || st.tab === 'strat' || st.tab === 'cal')) b.innerHTML = blotterHTML(); const td = st.el.querySelector('#bot-today'); if (td) td.innerHTML = todayHTML(); }
   }
+  /**
+   * Historique complet d'un compte (table Supabase des trades, envoyée par le bot toutes les 5 min) : chargé quand
+   * l'historique est filtré sur ce compte, 1 000 trades par page ; repli sur les derniers trades si indisponible.
+   */
+  st.full = {};
+  const tkey = (x) => `${x.market}|${x.sid}|${x.entryT}|${x.exitT}`;
+  async function needFull(id, more = false) {
+    const f = st.full[id];
+    if (f?.loading || (!more && f && Date.now() - f.at < 300_000)) return;
+    st.full[id] = { ...(f || { list: [] }), loading: true };
+    try {
+      const before = more && f?.list.length ? Math.min(...f.list.map((x) => x.exitT)) : '';
+      const r = await ctx.getJSON(`/api/bot?slot=trades&acct=${encodeURIComponent(id)}${before ? `&before=${before}` : ''}`);
+      const b = r.body || {};
+      if (!Array.isArray(b.trades)) throw new Error('vide');
+      const list = more ? [...f.list, ...b.trades] : b.trades;
+      st.full[id] = { list, total: b.total || list.length, more: !!b.more, at: Date.now(), err: false };
+    } catch { st.full[id] = { ...(f || { list: [] }), at: Date.now(), err: true }; }
+    st.full[id].loading = false;
+    if (st.el?.isConnected && st.d && (st.hacct || 'all') === id) { const b = st.el.querySelector('#bot-blot'); if (b && (st.tab === 'hist' || st.tab === 'cal')) b.innerHTML = blotterHTML(); }
+  }
+  /** CSV des trades affichés (un compte) : ouvrable dans Excel / Numbers / Google Sheets. */
+  function exportCsv(id, rows) {
+    const q = (v) => { const s2 = v == null ? '' : String(v); return /[;"\n]/.test(s2) ? `"${s2.replace(/"/g, '""')}"` : s2; };
+    const iso = (sec) => (sec ? new Date(sec * 1000).toISOString().replace('T', ' ').slice(0, 19) : '');
+    const head = ['exit_utc', 'entry_utc', 'attempt', 'market', 'strategy', 'side', 'entry', 'exit', 'sl', 'tp', 'size', 'risk_usd', 'pnl_usd', 'r', 'reason'];
+    const lines = rows.map((x) => [iso(x.exitT), iso(x.entryT), x.attempt ?? '', x.market, x.sid, x.side, x.entry, x.exit, x.sl0 ?? x.sl ?? '', x.tp ?? '', x.n ?? '', x.risk ?? '', x.pnl ?? '', isNum(x.risk) && x.risk > 0 ? (x.pnl / x.risk).toFixed(2) : '', x.reason || ''].map(q).join(';'));
+    const blob = new Blob([`\ufeff${head.join(';')}\n${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8' });
+    const u = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = u; a.download = `trades-${id}-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 5000);
+  }
   // Compte AXON (papier, serveur Supabase) : 5 stratégies crypto à 100 000 $ chacune ; état lu directement, toutes les 60 s
   const AXON_URL = 'https://glvxxxoxcxsxdnbofgqf.supabase.co/functions/v1/axon-agent';
   async function loadAxon() {
@@ -1175,7 +1207,14 @@ export function createBot(ctx) {
     // historique d'un compte (puces au-dessus du tableau) ou de tous les comptes ensemble ('all')
     const hid = st.tab.startsWith('hist-') ? st.tab.slice(5) : st.hacct || 'all';
     const accs = hid === 'all' ? st.d.accounts : st.d.accounts.filter((x) => x.id === hid);
-    return accs.flatMap((a) => [...a.closed.map((x) => ({ ...x, attempt: a.attempt })), ...archOf(a)].map((x) => ({ ...x, acct: acctName(a) })))
+    const one = (a) => {
+      const recent = [...a.closed.map((x) => ({ ...x, attempt: a.attempt })), ...archOf(a)];
+      const full = hid !== 'all' && st.full[a.id]?.list;
+      if (!full?.length) return recent;
+      const seen = new Set(recent.map(tkey));
+      return [...recent, ...full.filter((x) => !seen.has(tkey(x)))];
+    };
+    return accs.flatMap((a) => one(a).map((x) => ({ ...x, acct: acctName(a) })))
       .filter((x) => !st.hday || dayKey(x.exitT) === st.hday)
       .sort((p, q) => q.exitT - p.exitT);
   }
@@ -1201,6 +1240,8 @@ export function createBot(ctx) {
         <td class="r ${cls(p.pnl)}"><b>${signed(p.pnl)}</b></td></tr>`).join('')}</tbody></table>`;
   }
   function histTable() {
+    const one = st.tab !== 'paper' && (st.hacct || 'all') !== 'all' ? st.hacct : null;
+    if (one) queueMicrotask(() => needFull(one));
     const rows = histRows();
     if (!rows.length) return `<p class="tm-empty">${t('bot.noTrades')}</p>`;
     const paperMode = st.tab === 'paper';
@@ -1237,10 +1278,14 @@ export function createBot(ctx) {
         + (open ? it.kids.map((y) => rowHTML(y, 'tm-sub')).join('') : '');
     }).join('');
     const dayBar = st.hday ? `<div class="tm-hday">${esc(t('bot.calDay', { d: ctx.day(new Date(`${st.hday}T12:00:00`).getTime()) }))}<button type="button" class="tm-grp" data-hdayx>✕ ${esc(t('bot.calAll'))}</button></div>` : '';
-    return `${dayBar}${!paperMode && !st.hday ? calendarHTML(rows) : ''}<div class="tm-sum">${sum}${paperMode ? ` · ${t('bot.paperNote')}` : ''}</div>
+    const F = one ? st.full[one] : null;
+    const fullBar = one ? `<div class="tm-full">${F?.loading && !F.list?.length ? esc(t('bot.fullLoad')) : F?.err && !F.list?.length ? esc(t('bot.fullErr')) : F?.list?.length ? esc(t('bot.fullInfo', { n: Math.max(F.total || 0, rows.length), d: ctx.day(Math.min(...rows.map((x) => x.exitT)) * 1000) })) : ''}
+      <button type="button" class="tm-grp" data-csv="${esc(one)}">⬇ ${esc(t('bot.csv'))}</button></div>` : '';
+    return `${dayBar}${fullBar}${!paperMode && !st.hday ? calendarHTML(rows) : ''}<div class="tm-sum">${sum}${paperMode ? ` · ${t('bot.paperNote')}` : ''}</div>
       <table class="tm-t"><thead><tr><th>${t('bot.tmClosed')}</th>${!paperMode && (st.hacct || 'all') === 'all' ? `<th>${t('bot.acct')}</th>` : ''}${paperMode ? '' : `<th>${t('bot.challenge')}</th>`}<th>${t('bot.market')}</th><th>${t('bot.strat')}</th><th>${t('bot.side')}</th><th class="r">${t('bot.entry')}</th><th class="r">${t('bot.tmExit')}</th><th class="r">${t('bot.result')}</th><th class="r">R</th><th>${t('bot.why')}</th></tr></thead><tbody>
       ${body}</tbody></table>
-      ${items.length > st.shown ? `<button type="button" class="tm-more" data-more>${t('bot.more', { n: Math.min(PAGE, items.length - st.shown), r: items.length - st.shown })}</button>` : ''}`;
+      ${items.length > st.shown ? `<button type="button" class="tm-more" data-more>${t('bot.more', { n: Math.min(PAGE, items.length - st.shown), r: items.length - st.shown })}</button>` : ''}
+      ${items.length <= st.shown && F?.more ? `<button type="button" class="tm-more" data-fullmore="${esc(one)}">${esc(t('bot.fullMore', { n: Math.max(0, (F.total || 0) - F.list.length) }))}</button>` : ''}`;
   }
   function aiTable() {
     const r = st.d?.accounts?.find((a) => a.refused)?.refused;
@@ -1396,6 +1441,10 @@ export function createBot(ctx) {
         el.querySelector('#bot-blot')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
+      const cv = e.target.closest('[data-csv]');
+      if (cv) { exportCsv(cv.dataset.csv, histRows()); return; }
+      const fm = e.target.closest('[data-fullmore]');
+      if (fm) { needFull(fm.dataset.fullmore, true); return; }
       const hc = e.target.closest('[data-hacct]');
       if (hc) { st.hacct = hc.dataset.hacct; st.shown = PAGE; el.querySelector('#bot-blot').innerHTML = blotterHTML(); drawChart(); return; }
       if (e.target.closest('[data-adrawer]')) { st.drawer = true; drawerHTML(); st.el.querySelector('.tm-drawer-x')?.focus(); return; }

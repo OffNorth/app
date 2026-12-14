@@ -1755,3 +1755,6 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
   .paper:has(> .pt-welcome) > :not(.pt-welcome):not(.pt-sync) { grid-column: 1 / -1; }
 }
 @media (min-width: 1600px) { .tm-grid { grid-template-columns: 240px minmax(0, 1fr) 380px; } }
+/* Historique complet d'un compte (v151) : nombre de trades et export CSV */
+.tm-full { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; font-size: 11px; color: var(--tm-mut); font-family: var(--tm-mono); border-bottom: 1px solid var(--tm-line); }
+.tm-full .tm-grp { margin-left: auto; }
