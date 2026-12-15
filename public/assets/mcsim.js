@@ -5,7 +5,7 @@
 const SPEEDS = [4, 15, 45]; // jours simulés par seconde
 
 export function createMcSim({ t, esc }) {
-  const S = { list: null, cur: null, data: {}, path: -1, day: 0, speed: 1, playing: false, raf: 0, last: 0, el: null, model: null, err: false };
+  const S = { pf: null, pfOpen: false, pfH: 2, pfSel: null, list: null, cur: null, data: {}, path: -1, day: 0, speed: 1, playing: false, raf: 0, last: 0, el: null, model: null, err: false };
   const fmt = (v) => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
   const sgn = (v) => (v > 0 ? '+' : '') + fmt(v);
   const cl = (v) => (v > 0 ? 'mcs-up' : v < 0 ? 'mcs-dn' : '');
@@ -55,6 +55,70 @@ export function createMcSim({ t, esc }) {
     return { segs, marks, net, trades, tot: { nb, np, nf, nw, nl, paid, net: n }, lo, hi, nlo, nhi: Math.max(nhi, 1) };
   }
 
+
+  /* ---------- Plusieurs comptes (portefeuille) : somme parcours par parcours, mêmes journées tirées pour tous les comptes ---------- */
+  // Limites de comptes financés en même temps (recherche du 15/12/2026 ; seule celle de Topstep vient d'une page officielle)
+  const PF_FIRMS = [
+    { firm: 'Topstep', max: 5, def: 'topstepu', n: 5 },
+    { firm: 'Lucid Trading', max: 5, def: 'luciddailyu', n: 5 },
+    { firm: 'Apex', max: 20, def: 'apexu1', n: 20, warn: true },
+    { firm: 'Alpha Futures', max: 3, def: 'alphas', n: 3 },
+    { firm: 'Bulenox', max: 11, def: 'bulenox1', n: 3 },
+    { firm: 'MyFundedFutures', max: 1, def: 'mffuu1', n: 1 },
+  ];
+  function loadPf() {
+    if (S.pf || S.pfLoading) return;
+    S.pfLoading = true;
+    fetch('/data/mc/portfolio.json').then((r) => r.json()).then((j) => { S.pf = j; paint(); }).catch(() => { S.pfErr = true; paint(); });
+  }
+  function pfCalc() {
+    const P = S.pf, h = S.pfH, rows = [];
+    let cost = 0, nAcc = 0;
+    const sum = new Array(P.paths).fill(0);
+    for (const f of PF_FIRMS) {
+      const sel = S.pfSel[f.firm];
+      const a = P.accounts.find((x) => x.id === sel.id);
+      if (!a || !sel.n) continue;
+      const nets = h === 2 ? a.n2 : a.n0, b = h === 2 ? a.b2 : a.b0;
+      for (let k = 0; k < sum.length; k++) sum[k] += sel.n * nets[k];
+      const srt = [...nets].sort((x, y) => x - y);
+      rows.push({ f, a, n: sel.n, med: srt[Math.floor((srt.length - 1) / 2)] * sel.n, cost: sel.n * b * a.price });
+      cost += sel.n * b * a.price; nAcc += sel.n;
+    }
+    const srt = [...sum].sort((x, y) => x - y), q = (p) => srt[Math.floor((srt.length - 1) * p)];
+    return { rows, cost, nAcc, sum: srt, med: q(0.5), p10: q(0.1), p90: q(0.9), p01: q(0.01), pos: Math.round((100 * srt.filter((v) => v > 0).length) / srt.length) };
+  }
+  function pfHist(srt) {
+    const lo = srt[Math.floor(srt.length * 0.01)], hi = srt[Math.floor(srt.length * 0.99)];
+    const B = 40, step = (hi - lo) / B || 1, bins = Array(B).fill(0);
+    for (const v of srt) bins[Math.max(0, Math.min(B - 1, Math.floor((v - lo) / step)))]++;
+    const mx = Math.max(...bins), w = 760, h = 70, bw = w / B;
+    const bars = bins.map((c, i) => { const x0 = lo + i * step, bh = (h - 14) * c / mx; return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(h - 12 - bh).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${bh.toFixed(1)}" class="${x0 + step / 2 >= 0 ? 'mcs-hb-up' : 'mcs-hb-dn'}"/>`; }).join('');
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(t('mc.pfHist'))}">${bars}<text x="2" y="${h - 1}" class="mcs-ax">${fmt(lo)}</text><text x="${w - 2}" y="${h - 1}" text-anchor="end" class="mcs-ax">${fmt(hi)}</text></svg>`;
+  }
+  function pfHTML() {
+    const head = `<button type="button" class="mcs-pfbtn" data-mcpf aria-expanded="${S.pfOpen}">🧮 ${esc(t('mc.pfT'))} ${S.pfOpen ? '▴' : '▾'}</button>`;
+    if (!S.pfOpen) return `<div class="mcs-pf">${head}</div>`;
+    if (S.pfErr) return `<div class="mcs-pf">${head}<p class="tm-empty">${esc(t('mc.err'))}</p></div>`;
+    if (!S.pf) { loadPf(); return `<div class="mcs-pf">${head}<p class="tm-empty">${esc(t('mc.loading'))}</p></div>`; }
+    S.pfSel ??= Object.fromEntries(PF_FIRMS.map((f) => [f.firm, { id: f.def, n: f.n }]));
+    const R = pfCalc();
+    const lines = PF_FIRMS.map((f) => {
+      const sel = S.pfSel[f.firm], opts = S.pf.accounts.filter((a) => a.firm === f.firm).map((a) => `<option value="${esc(a.id)}"${a.id === sel.id ? ' selected' : ''}>${esc(a.label)}</option>`).join('');
+      const r = R.rows.find((x) => x.f === f);
+      return `<tr><td><b>${esc(f.firm)}</b>${f.warn ? ' ⚠️' : ''}</td><td><select data-pfacct="${esc(f.firm)}">${opts}</select></td>
+        <td class="r"><input type="number" min="0" max="${f.max}" step="1" value="${sel.n}" data-pfn="${esc(f.firm)}" aria-label="${esc(t('mc.pfN'))}"> <small>/ ${f.max}</small></td>
+        <td class="r ${r ? cl(r.med) : ''}">${r ? fmt(r.med) : '—'}</td><td class="r">${r ? fmt(-r.cost) : '—'}</td></tr>`;
+    }).join('');
+    const tiles = [[t('mc.pfAcc'), String(R.nAcc), ''], [t('mc.med'), fmt(R.med), cl(R.med)], [t('mc.p10'), fmt(R.p10), cl(R.p10)], [t('mc.pfP01'), fmt(R.p01), cl(R.p01)], [t('mc.p90'), fmt(R.p90), cl(R.p90)], [t('mc.pos'), `${R.pos} %`, ''], [t('mc.pfCost'), fmt(-R.cost), 'mcs-dn']]
+      .map(([k, v, c]) => `<div class="mcs-tile"><span>${esc(k)}</span><b class="${c}">${esc(v)}</b></div>`).join('');
+    const half = [[2, t('mc.pfH2')], [0, t('mc.pfH0')]].map(([v, l]) => `<button type="button" class="tm-grp" data-pfh="${v}" aria-pressed="${S.pfH === v}">${esc(l)}</button>`).join('');
+    return `<div class="mcs-pf">${head}<p class="mcs-note">${esc(t('mc.pfIntro'))}</p><div class="bx-per">${half}</div>
+      <div class="mcs-pft"><table class="tm-t"><thead><tr><th>${esc(t('mc.pfFirm'))}</th><th>${esc(t('mc.pfVer'))}</th><th class="r">${esc(t('mc.pfN'))}</th><th class="r">${esc(t('mc.pfMed'))}</th><th class="r">${esc(t('mc.pfEv'))}</th></tr></thead><tbody>${lines}</tbody></table></div>
+      <div class="mcs-tiles">${tiles}</div><div class="mcs-hist"><div class="mcs-cap">${esc(t('mc.pfHist'))}</div>${pfHist(R.sum)}</div>
+      <p class="mcs-note">${esc(t('mc.pfNote', { g: S.pf.gen, m: S.pf.paths }))}</p></div>`;
+  }
+
   /* ---------- affichage ---------- */
   const W = 760, H1 = 230, H2 = 90, PADL = 58, PADR = 10;
   const xOf = (d, day) => PADL + ((W - PADL - PADR) * day) / d.days;
@@ -74,7 +138,7 @@ export function createMcSim({ t, esc }) {
     return `${head}<div class="mcs-tiles">${tiles}</div>
       <div class="mcs-hist">${histSVG(d)}</div>
       <div class="mcs-stage" data-mcstage>${S.path < 0 ? `<p class="mcs-hint">${esc(t('mc.hint', { n: d.paths.length, m: st.paths }))}</p>` : ''}</div>
-      <p class="mcs-note">${esc(t('mc.note', { n: d.paths.length, m: st.paths, g: d.gen }))}</p>`;
+      <p class="mcs-note">${esc(t('mc.note', { n: d.paths.length, m: st.paths, g: d.gen }))}</p>${pfHTML()}`;
   }
 
   function histSVG(d) {
@@ -186,6 +250,11 @@ export function createMcSim({ t, esc }) {
     paint(); play();
   }
 
+  function repaintKeep() {
+    const box = S.el?.querySelector('.mcs-pf');
+    if (!box) { paint(); return; }
+    const tmp = document.createElement('div'); tmp.innerHTML = pfHTML(); box.replaceWith(tmp.firstElementChild);
+  }
   function paint() {
     if (!S.el?.isConnected) return;
     S.el.innerHTML = shell();
@@ -194,6 +263,8 @@ export function createMcSim({ t, esc }) {
   }
 
   function onClick(e) {
+    const pfb = e.target.closest('[data-mcpf],[data-pfh]');
+    if (pfb) { if (pfb.hasAttribute('data-mcpf')) S.pfOpen = !S.pfOpen; else S.pfH = Number(pfb.dataset.pfh); repaintKeep(); return; }
     const b = e.target.closest('[data-mcrun],[data-mcplay],[data-mcspd],[data-mcend]');
     if (!b) return;
     if (b.hasAttribute('data-mcrun')) start();
@@ -202,6 +273,9 @@ export function createMcSim({ t, esc }) {
     else if (b.hasAttribute('data-mcend')) { S.day = S.data[S.cur].days; S.playing = false; syncBtn(); frame(); }
   }
   function onChange(e) {
+    const pa = e.target.closest('[data-pfacct]'), pn = e.target.closest('[data-pfn]');
+    if (pa) { S.pfSel[pa.dataset.pfacct].id = pa.value; repaintKeep(); return; }
+    if (pn) { const f = PF_FIRMS.find((x) => x.firm === pn.dataset.pfn); S.pfSel[f.firm].n = Math.max(0, Math.min(f.max, Math.round(Number(pn.value) || 0))); repaintKeep(); return; }
     const s = e.target.closest('[data-mcacct]');
     if (!s) return;
     S.playing = false; S.cur = s.value; S.path = -1; S.model = null; loadAcct(S.cur);
