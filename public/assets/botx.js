@@ -5,27 +5,27 @@
 const GROUP = { gold: 'gold', silver: 'silver', eurusd: 'fx', tlt: 'bond', btc: 'crypto', eth: 'crypto', ung: 'energy', sol: 'crypto' };
 const grp = (m) => GROUP[m] || 'idx'; // indices et actions américaines : un seul risque corrélé
 
-// Comparateur de prop firms (v160, 15/12/2026, réglages du bot v6.79 ; h2 / p10h2 = 2e moitié des données seule : gain médian et 10 % pires années)
+// Comparateur de prop firms (v160, 15/12/2026, réglages du bot v6.79 ; h2 / p10h2 = 2e moitié des données seule : gain médian et 10 % pires années ; pp / pd = part des comptes financés qui font au moins 1 retrait et jours médians avant le 1er, 2e moitié)
 // Ancienne version : v144, 12/12/2026 : Monte Carlo du bot sur 1 an (1000 chemins, feu vert, règles officielles
 // vérifiées le 12/12/2026, retraits compris : docs/firm-rules-2026-12-12.txt). ok30 = 1re évaluation réussie (%), med = jours
 // médians pour la réussir, bought = évaluations achetées / an, cost = prix d'une évaluation, lost = comptes financés perdus / an,
 // pay = retraits / an, net = gain net médian. warn : prix ou plafond de retrait non confirmés (probablement optimiste).
 export const FIRMS = [
-  { id: 'topstepu', name: 'Topstep 100K Ultra Prime', ok30: 27, med: 10, bought: 42.1, cost: 99, lost: 10.7, pay: 40375, net: 36352, h2: 21539, p10h2: 2169 },
-  { id: 'luciddailyu1', name: 'LucidDaily 100K 1 trade/day', ok30: 29, med: 10, bought: 58.1, cost: 200, lost: 16.3, pay: 39989, net: 27721, h2: 18571, p10h2: 1849, warn: true },
-  { id: 'luciddailyu', name: 'LucidDaily 100K Ultra Prime', ok30: 29, med: 10, bought: 48.5, cost: 200, lost: 13.4, pay: 34767, net: 24358, h2: 18512, p10h2: 3999, warn: true },
-  { id: 'alphas', name: 'Alpha Standard 50K', ok30: 29, med: 10, bought: 18.2, cost: 129, lost: 4.5, pay: 16255, net: 14067, h2: 11884, p10h2: 2245 },
-  { id: 'apexu1', name: 'Apex 50K 1 trade/day', ok30: 36, med: 3, bought: 16.2, cost: 60, lost: 4.9, pay: 14347, net: 11820, h2: 11700, p10h2: 6560 },
-  { id: 'apexu', name: 'Apex 50K Ultra Prime', ok30: 34, med: 8, bought: 15.0, cost: 60, lost: 4.0, pay: 13231, net: 11700, h2: 11400, p10h2: 7406 },
-  { id: 'bulenox1', name: 'Bulenox 50K 1 trade/day', ok30: 43, med: 4, bought: 9.9, cost: 19, lost: 3.3, pay: 10998, net: 10661, h2: 10458, p10h2: 5210 },
-  { id: 'topstep1', name: 'Topstep 50K 1 trade/day', ok30: 34, med: 16, bought: 17.6, cost: 49, lost: 5.5, pay: 9968, net: 9049, h2: 9330, p10h2: 4139 },
-  { id: 'mffuu1', name: 'MFFU Builder 50K 1 trade/day', ok30: 35, med: 3, bought: 19.4, cost: 92, lost: 6.0, pay: 9970, net: 7632, h2: 7632, p10h2: 3988, warn: true },
-  { id: 'bulenoxu', name: 'Bulenox 50K Ultra Prime', ok30: 37, med: 5, bought: 10.3, cost: 19, lost: 2.9, pay: 10346, net: 10572, h2: 7124, p10h2: 3258 },
-  { id: 'mffuu', name: 'MFFU Builder 50K Ultra Prime', ok30: 34, med: 8, bought: 16.5, cost: 92, lost: 4.5, pay: 8921, net: 7356, h2: 6969, p10h2: 1949, warn: true },
-  { id: 'lucidprou1', name: 'LucidPro 50K 1 trade/day', ok30: 39, med: 3, bought: 16.5, cost: 172, lost: 5.6, pay: 10514, net: 6577, h2: 6797, p10h2: 3161 },
-  { id: 'lucidprou', name: 'LucidPro 50K Ultra Prime', ok30: 35, med: 5, bought: 13.1, cost: 172, lost: 3.7, pay: 9053, net: 6955, h2: 6306, p10h2: 1391 },
-  { id: 'topstep', name: 'Topstep 50K', ok30: 44, med: 29, bought: 10.4, cost: 49, lost: 4.1, pay: 7457, net: 6723, h2: 4841, p10h2: 1142 },
-  { id: 'lucid5', name: 'LucidFlex 50K intraday safe', ok30: 59, med: 127, bought: 1.7, cost: 136, lost: 0.6, pay: 934, net: -136, h2: -136, p10h2: -272 },
+  { id: 'topstepu', name: 'Topstep 100K Ultra Prime', ok30: 27, med: 10, bought: 42.1, cost: 99, lost: 10.7, pay: 40375, net: 36352, h2: 21539, p10h2: 2169, pp: 18, pd: 11 },
+  { id: 'luciddailyu1', name: 'LucidDaily 100K 1 trade/day', ok30: 29, med: 10, bought: 58.1, cost: 200, lost: 16.3, pay: 39989, net: 27721, h2: 18571, p10h2: 1849, pp: 36, pd: 3, warn: true },
+  { id: 'luciddailyu', name: 'LucidDaily 100K Ultra Prime', ok30: 29, med: 10, bought: 48.5, cost: 200, lost: 13.4, pay: 34767, net: 24358, h2: 18512, p10h2: 3999, pp: 37, pd: 4, warn: true },
+  { id: 'alphas', name: 'Alpha Standard 50K', ok30: 29, med: 10, bought: 18.2, cost: 129, lost: 4.5, pay: 16255, net: 14067, h2: 11884, p10h2: 2245, pp: 24, pd: 13 },
+  { id: 'apexu1', name: 'Apex 50K 1 trade/day', ok30: 36, med: 3, bought: 16.2, cost: 60, lost: 4.9, pay: 14347, net: 11820, h2: 11700, p10h2: 6560, pp: 22, pd: 10 },
+  { id: 'apexu', name: 'Apex 50K Ultra Prime', ok30: 34, med: 8, bought: 15.0, cost: 60, lost: 4.0, pay: 13231, net: 11700, h2: 11400, p10h2: 7406, pp: 30, pd: 13 },
+  { id: 'bulenox1', name: 'Bulenox 50K 1 trade/day', ok30: 43, med: 4, bought: 9.9, cost: 19, lost: 3.3, pay: 10998, net: 10661, h2: 10458, p10h2: 5210, pp: 31, pd: 23 },
+  { id: 'topstep1', name: 'Topstep 50K 1 trade/day', ok30: 34, med: 16, bought: 17.6, cost: 49, lost: 5.5, pay: 9968, net: 9049, h2: 9330, p10h2: 4139, pp: 45, pd: 12 },
+  { id: 'mffuu1', name: 'MFFU Builder 50K 1 trade/day', ok30: 35, med: 3, bought: 19.4, cost: 92, lost: 6.0, pay: 9970, net: 7632, h2: 7632, p10h2: 3988, pp: 21, pd: 6, warn: true },
+  { id: 'bulenoxu', name: 'Bulenox 50K Ultra Prime', ok30: 37, med: 5, bought: 10.3, cost: 19, lost: 2.9, pay: 10346, net: 10572, h2: 7124, p10h2: 3258, pp: 23, pd: 22 },
+  { id: 'mffuu', name: 'MFFU Builder 50K Ultra Prime', ok30: 34, med: 8, bought: 16.5, cost: 92, lost: 4.5, pay: 8921, net: 7356, h2: 6969, p10h2: 1949, pp: 24, pd: 8, warn: true },
+  { id: 'lucidprou1', name: 'LucidPro 50K 1 trade/day', ok30: 39, med: 3, bought: 16.5, cost: 172, lost: 5.6, pay: 10514, net: 6577, h2: 6797, p10h2: 3161, pp: 30, pd: 7 },
+  { id: 'lucidprou', name: 'LucidPro 50K Ultra Prime', ok30: 35, med: 5, bought: 13.1, cost: 172, lost: 3.7, pay: 9053, net: 6955, h2: 6306, p10h2: 1391, pp: 29, pd: 12 },
+  { id: 'topstep', name: 'Topstep 50K', ok30: 44, med: 29, bought: 10.4, cost: 49, lost: 4.1, pay: 7457, net: 6723, h2: 4841, p10h2: 1142, pp: 56, pd: 13 },
+  { id: 'lucid5', name: 'LucidFlex 50K intraday safe', ok30: 59, med: 127, bought: 1.7, cost: 136, lost: 0.6, pay: 934, net: -136, h2: -136, p10h2: -272, pp: 61, pd: 15 },
 ];
 const PALETTE = ['#b197fc', '#2ebd85', '#f6a609', '#4aa3ff', '#f6465d', '#e879f9', '#14b8a6', '#a3a3a3', '#f97316', '#84cc16', '#38bdf8', '#fb7185'];
 
@@ -212,8 +212,8 @@ export function createBotX(h) {
       ${curves.length ? `<svg class="bx-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('bx.cmpTitle'))}">${ticks}${lines}</svg>
       <div class="bx-leg">${curves.map((c) => `<span><i style="background:${c.col}"></i>${esc(acctName(c.a))} <b class="${cls(c.pts[c.pts.length - 1].v * 100)}">${c.pts[c.pts.length - 1].v >= 0 ? '+' : '−'}${Math.abs(c.pts[c.pts.length - 1].v).toFixed(2)} %</b></span>`).join('')}</div>` : `<p class="tm-empty">${esc(t('bx.cmpNone'))}</p>`}
       ${buyNext()}${gapTable()}<h4 class="bx-h">${esc(t('bx.firmsH'))}</h4><div class="tm-sum">${t('bx.firmsNote')}</div>
-      <table class="tm-t"><thead><tr><th>${t('bx.firm')}</th><th class="r">${t('bx.ok30')}</th><th class="r">${t('bx.med')}</th><th class="r">${t('bx.bought')}</th><th class="r">${t('bx.cost')}</th><th class="r">${t('bx.lost')}</th><th class="r">${t('bx.pay')}</th><th class="r">${t('bx.net')}</th><th class="r">${t('bx.h2')}</th><th class="r">${t('bx.p10h2')}</th></tr></thead><tbody>
-      ${FIRMS.map((f) => `<tr><td><b>${esc(f.name)}</b>${f.warn ? ' *' : ''}</td><td class="r">${f.ok30} %</td><td class="r">${f.med} ${esc(t('bx.days'))}</td><td class="r">${f.bought.toFixed(1)}</td><td class="r">${usd0(f.cost)}</td><td class="r ${f.lost >= 2 ? 'dn' : ''}">${f.lost.toFixed(1)}</td><td class="r">${usd0(f.pay)}</td><td class="r ${f.net >= 0 ? 'up' : 'dn'}">${f.net >= 0 ? '+' : '−'}${usd0(Math.abs(f.net))}</td><td class="r ${f.h2 >= 0 ? 'up' : 'dn'}">${f.h2 >= 0 ? '+' : '−'}${usd0(Math.abs(f.h2))}</td><td class="r ${f.p10h2 >= 0 ? '' : 'dn'}">${f.p10h2 >= 0 ? '+' : '−'}${usd0(Math.abs(f.p10h2))}</td></tr>`).join('')}</tbody></table>`;
+      <table class="tm-t"><thead><tr><th>${t('bx.firm')}</th><th class="r">${t('bx.ok30')}</th><th class="r">${t('bx.med')}</th><th class="r">${t('bx.bought')}</th><th class="r">${t('bx.cost')}</th><th class="r">${t('bx.lost')}</th><th class="r">${t('bx.pay')}</th><th class="r">${t('bx.net')}</th><th class="r">${t('bx.h2')}</th><th class="r">${t('bx.p10h2')}</th><th class="r">${t('bx.pp')}</th><th class="r">${t('bx.pd')}</th></tr></thead><tbody>
+      ${FIRMS.map((f) => `<tr><td><b>${esc(f.name)}</b>${f.warn ? ' *' : ''}</td><td class="r">${f.ok30} %</td><td class="r">${f.med} ${esc(t('bx.days'))}</td><td class="r">${f.bought.toFixed(1)}</td><td class="r">${usd0(f.cost)}</td><td class="r ${f.lost >= 2 ? 'dn' : ''}">${f.lost.toFixed(1)}</td><td class="r">${usd0(f.pay)}</td><td class="r ${f.net >= 0 ? 'up' : 'dn'}">${f.net >= 0 ? '+' : '−'}${usd0(Math.abs(f.net))}</td><td class="r ${f.h2 >= 0 ? 'up' : 'dn'}">${f.h2 >= 0 ? '+' : '−'}${usd0(Math.abs(f.h2))}</td><td class="r ${f.p10h2 >= 0 ? '' : 'dn'}">${f.p10h2 >= 0 ? '+' : '−'}${usd0(Math.abs(f.p10h2))}</td><td class="r ${f.pp >= 40 ? 'up' : f.pp < 25 ? 'dn' : ''}">${f.pp} %</td><td class="r">${f.pd} ${esc(t('bx.days'))}</td></tr>`).join('')}</tbody></table>`;
   }
 
   /* ---------- 7. Alertes par compte ---------- */
