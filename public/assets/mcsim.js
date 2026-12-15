@@ -5,7 +5,7 @@
 const SPEEDS = [4, 15, 45]; // jours simulés par seconde
 
 export function createMcSim({ t, esc }) {
-  const S = { pf: null, pfOpen: false, pfH: 2, pfSel: null, list: null, cur: null, data: {}, path: -1, day: 0, speed: 1, playing: false, raf: 0, last: 0, el: null, model: null, err: false };
+  const S = { pf: null, pfOpen: false, pfH: 2, pfMode: 'p', pfSel: null, list: null, cur: null, data: {}, path: -1, day: 0, speed: 1, playing: false, raf: 0, last: 0, el: null, model: null, err: false };
   const fmt = (v) => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
   const sgn = (v) => (v > 0 ? '+' : '') + fmt(v);
   const cl = (v) => (v > 0 ? 'mcs-up' : v < 0 ? 'mcs-dn' : '');
@@ -61,7 +61,7 @@ export function createMcSim({ t, esc }) {
   const PF_FIRMS = [
     { firm: 'Topstep', max: 5, def: 'topstepu', n: 5 },
     { firm: 'Lucid Trading', max: 5, def: 'luciddailyu', n: 5 },
-    { firm: 'Apex', max: 20, def: 'apexu1', n: 20, warn: true },
+    { firm: 'Apex', max: 20, def: 'apexu1', n: 0, warn: true }, // 0 par défaut (mode prudent) : bots / copie de trades peut-être interdits
     { firm: 'Alpha Futures', max: 3, def: 'alphas', n: 3 },
     { firm: 'Bulenox', max: 11, def: 'bulenox1', n: 3 },
     { firm: 'MyFundedFutures', max: 1, def: 'mffuu1', n: 1 },
@@ -79,11 +79,13 @@ export function createMcSim({ t, esc }) {
       const sel = S.pfSel[f.firm];
       const a = P.accounts.find((x) => x.id === sel.id);
       if (!a || !sel.n) continue;
-      const nets = h === 2 ? a.n2 : a.n0, b = h === 2 ? a.b2 : a.b0;
+      const pru = S.pfMode === 'p', nets = pru ? ((h === 2 ? a.p2 : a.p0) ?? (h === 2 ? a.n2 : a.n0)) : (h === 2 ? a.n2 : a.n0), b = h === 2 ? a.b2 : a.b0;
+      const act = pru ? ((h === 2 ? a.c2 : a.c0) ?? 0) : 0; // activations moyennes / an (mode prudent)
       for (let k = 0; k < sum.length; k++) sum[k] += sel.n * nets[k];
       const srt = [...nets].sort((x, y) => x - y);
-      rows.push({ f, a, n: sel.n, med: srt[Math.floor((srt.length - 1) / 2)] * sel.n, cost: sel.n * b * a.price });
-      cost += sel.n * b * a.price; nAcc += sel.n;
+      const c1 = sel.n * (b * a.price + act * (S.pf.actFee ?? 150));
+      rows.push({ f, a, n: sel.n, med: srt[Math.floor((srt.length - 1) / 2)] * sel.n, cost: c1 });
+      cost += c1; nAcc += sel.n;
     }
     const srt = [...sum].sort((x, y) => x - y), q = (p) => srt[Math.floor((srt.length - 1) * p)];
     return { rows, cost, nAcc, sum: srt, med: q(0.5), p10: q(0.1), p90: q(0.9), p01: q(0.01), pos: Math.round((100 * srt.filter((v) => v > 0).length) / srt.length) };
@@ -110,13 +112,14 @@ export function createMcSim({ t, esc }) {
         <td class="r"><input type="number" min="0" max="${f.max}" step="1" value="${sel.n}" data-pfn="${esc(f.firm)}" aria-label="${esc(t('mc.pfN'))}"> <small>/ ${f.max}</small></td>
         <td class="r ${r ? cl(r.med) : ''}">${r ? fmt(r.med) : '—'}</td><td class="r">${r ? fmt(-r.cost) : '—'}</td></tr>`;
     }).join('');
-    const tiles = [[t('mc.pfAcc'), String(R.nAcc), ''], [t('mc.med'), fmt(R.med), cl(R.med)], [t('mc.p10'), fmt(R.p10), cl(R.p10)], [t('mc.pfP01'), fmt(R.p01), cl(R.p01)], [t('mc.p90'), fmt(R.p90), cl(R.p90)], [t('mc.pos'), `${R.pos} %`, ''], [t('mc.pfCost'), fmt(-R.cost), 'mcs-dn']]
+    const tiles = [[t('mc.pfAcc'), String(R.nAcc), ''], [t('mc.med'), fmt(R.med), cl(R.med)], [t('mc.p10'), fmt(R.p10), cl(R.p10)], [t('mc.pfP01'), fmt(R.p01), cl(R.p01)], [t('mc.p90'), fmt(R.p90), cl(R.p90)], [t('mc.pos'), `${R.pos} %`, ''], [S.pfMode === 'p' ? t('mc.pfCostP') : t('mc.pfCost'), fmt(-R.cost), 'mcs-dn']]
       .map(([k, v, c]) => `<div class="mcs-tile"><span>${esc(k)}</span><b class="${c}">${esc(v)}</b></div>`).join('');
-    const half = [[2, t('mc.pfH2')], [0, t('mc.pfH0')]].map(([v, l]) => `<button type="button" class="tm-grp" data-pfh="${v}" aria-pressed="${S.pfH === v}">${esc(l)}</button>`).join('');
+    const half = [[2, t('mc.pfH2')], [0, t('mc.pfH0')]].map(([v, l]) => `<button type="button" class="tm-grp" data-pfh="${v}" aria-pressed="${S.pfH === v}">${esc(l)}</button>`).join('')
+      + '<span class="mcs-pfsep"></span>' + [['p', t('mc.pfPru')], ['o', t('mc.pfOpt')]].map(([v, l]) => `<button type="button" class="tm-grp" data-pfm="${v}" aria-pressed="${S.pfMode === v}">${esc(l)}</button>`).join('');
     return `<div class="mcs-pf">${head}<p class="mcs-note">${esc(t('mc.pfIntro'))}</p><div class="bx-per">${half}</div>
       <div class="mcs-pft"><table class="tm-t"><thead><tr><th>${esc(t('mc.pfFirm'))}</th><th>${esc(t('mc.pfVer'))}</th><th class="r">${esc(t('mc.pfN'))}</th><th class="r">${esc(t('mc.pfMed'))}</th><th class="r">${esc(t('mc.pfEv'))}</th></tr></thead><tbody>${lines}</tbody></table></div>
       <div class="mcs-tiles">${tiles}</div><div class="mcs-hist"><div class="mcs-cap">${esc(t('mc.pfHist'))}</div>${pfHist(R.sum)}</div>
-      <p class="mcs-note">${esc(t('mc.pfNote', { g: S.pf.gen, m: S.pf.paths }))}</p></div>`;
+      <p class="mcs-note">${esc(t(S.pfMode === 'p' ? 'mc.pfNoteP' : 'mc.pfNoteO', { f: S.pf.actFee ?? 150 }))} ${esc(t('mc.pfNote', { g: S.pf.gen, m: S.pf.paths }))}</p></div>`;
   }
 
   /* ---------- affichage ---------- */
@@ -263,8 +266,8 @@ export function createMcSim({ t, esc }) {
   }
 
   function onClick(e) {
-    const pfb = e.target.closest('[data-mcpf],[data-pfh]');
-    if (pfb) { if (pfb.hasAttribute('data-mcpf')) S.pfOpen = !S.pfOpen; else S.pfH = Number(pfb.dataset.pfh); repaintKeep(); return; }
+    const pfb = e.target.closest('[data-mcpf],[data-pfh],[data-pfm]');
+    if (pfb) { if (pfb.hasAttribute('data-mcpf')) S.pfOpen = !S.pfOpen; else if (pfb.dataset.pfm) S.pfMode = pfb.dataset.pfm; else S.pfH = Number(pfb.dataset.pfh); repaintKeep(); return; }
     const b = e.target.closest('[data-mcrun],[data-mcplay],[data-mcspd],[data-mcend]');
     if (!b) return;
     if (b.hasAttribute('data-mcrun')) start();

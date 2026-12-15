@@ -1723,6 +1723,7 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .mcs-sid { color: var(--tm-mut); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .mcs-ph { padding: 0 4px; font-size: 10px; } .mcs-ph-e { color: var(--tm-blue); } .mcs-ph-f { color: var(--tm-up); }
 .mcs-pf { margin-top: 14px; border-top: 1px solid var(--tm-line); padding-top: 10px; }
+.mcs-pfsep { display: inline-block; width: 10px; }
 .mcs-pfbtn { background: var(--tm-bg2); color: var(--tm-hi); border: 1px solid var(--tm-line); padding: 6px 10px; font: inherit; cursor: pointer; }
 .mcs-pft { overflow-x: auto; margin: 8px 0 10px; }
 .mcs-pft select { background: var(--tm-bg2); color: var(--tm-hi); border: 1px solid var(--tm-line); padding: 3px 4px; font: inherit; max-width: 46vw; }
