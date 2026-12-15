@@ -1312,7 +1312,7 @@ export function createBot(ctx) {
   const acctSort = () => (lsGet(SORT_KEY) === 'type' ? 'type' : 'firm');
   const firmOf = (a) => (/^Lucid/.test(a.firm || '') ? 'Lucid' : a.firm === 'MyFundedFutures' ? 'MFFU' : a.firm || '—');
   const typeOf = (a) => (['LLM', 'AI stocks'].includes(a.firm) ? 'ai' : a.tag === 'ultra' || /Ultra Prime/.test(a.label || '') ? 'ultra' : a.tag === 'top6' || a.tag === 'top10' ? 'top'
-    : ['claude', 'extreme'].includes(a.tag) || a.id === 'lucid1' ? 'special' : a.tag === 'funded' || a.fundedOnly ? 'funded' : 'std');
+    : ['claude', 'extreme', 'selective'].includes(a.tag) || a.id === 'lucid1' ? 'special' : a.tag === 'funded' || a.fundedOnly ? 'funded' : 'std');
   const TYPE_ORDER = ['ultra', 'std', 'top', 'special', 'funded', 'ai'];
   const FIRM_ORDER = ['FTMO', 'Topstep', 'MFFU', 'Apex', 'Bulenox', 'Lucid', 'Tradeify'];
   function acctGroups() {
