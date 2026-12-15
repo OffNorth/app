@@ -136,7 +136,7 @@ export function createMcSim({ t, esc }) {
     if (!d) return head + `<p class="tm-empty">${esc(t('mc.loading'))}</p>`;
     const st = d.stats;
     const tiles = [[t('mc.med'), fmt(st.med), cl(st.med)], [t('mc.p10'), fmt(st.p10), cl(st.p10)], [t('mc.p90'), fmt(st.p90), cl(st.p90)], [t('mc.pos'), `${st.pos} %`, ''],
-      [t('mc.first'), `${st.firstPass} %`, ''], [t('mc.passDays'), Number.isFinite(st.passDays) ? t('mc.days', { n: st.passDays }) : '—', ''], [t('mc.pays'), String(st.nPay), ''], [t('mc.bought'), `${st.bought} × ${fmt(d.price)}`, '']]
+      [t('mc.first'), `${st.firstPass} %`, ''], [t('mc.passDays'), Number.isFinite(st.passDays) ? t('mc.days', { n: st.passDays }) : '—', ''], [t('mc.pays'), String(st.nPay), ''], ...(st.payP != null ? [[t('mc.payP'), `${st.payP} %`, st.payP >= 40 ? 'mcs-up' : st.payP < 25 ? 'mcs-dn' : ''], [t('mc.payDays'), t('mc.days', { n: st.payDays }), '']] : []), [t('mc.bought'), `${st.bought} × ${fmt(d.price)}`, '']]
       .map(([k, v, c]) => `<div class="mcs-tile"><span>${esc(k)}</span><b class="${c}">${esc(v)}</b></div>`).join('');
     return `${head}<div class="mcs-tiles">${tiles}</div>
       <div class="mcs-hist">${histSVG(d)}</div>
