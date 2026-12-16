@@ -65,6 +65,7 @@ export function createMcSim({ t, esc }) {
     { firm: 'Alpha Futures', max: 3, def: 'alphas', n: 3 },
     { firm: 'Bulenox', max: 11, def: 'bulenox1', n: 3 },
     { firm: 'MyFundedFutures', max: 1, def: 'mffuu1', n: 1 },
+    { firm: 'FTMO', max: 4, def: 'ftmo', n: 0 }, // 0 par défaut : CFD, 12 stratégies sur 37 sans historique dans la simulation ; 400K max par trader
   ];
   function loadPf() {
     if (S.pf || S.pfLoading) return;
