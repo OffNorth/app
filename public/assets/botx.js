@@ -14,6 +14,7 @@ export const FIRMS = [
   { id: 'topstepu', name: 'Topstep 100K Ultra Prime', ok30: 27, med: 10, bought: 42.1, cost: 99, lost: 10.7, pay: 40375, net: 36352, h2: 21539, p10h2: 2169, pp: 18, pd: 11 },
   { id: 'luciddailyu1', name: 'LucidDaily 100K 1 trade/day', ok30: 29, med: 10, bought: 58.1, cost: 200, lost: 16.3, pay: 39989, net: 27721, h2: 18571, p10h2: 1849, pp: 36, pd: 3, warn: true },
   { id: 'luciddailyu', name: 'LucidDaily 100K Ultra Prime', ok30: 29, med: 10, bought: 48.5, cost: 200, lost: 13.4, pay: 34767, net: 24358, h2: 18512, p10h2: 3999, pp: 37, pd: 4, warn: true },
+  { id: 'luciddaily1', name: 'LucidDaily 50K 1 trade/day', ok30: 31, med: 10, bought: 58.0, cost: 108, lost: 16.9, pay: 27646, net: 20376, h2: 14403, p10h2: 3993, pp: 34, pd: 3, warn: true },
   { id: 'alphas', name: 'Alpha Standard 50K', ok30: 29, med: 10, bought: 18.2, cost: 129, lost: 4.5, pay: 16255, net: 14067, h2: 11884, p10h2: 2245, pp: 24, pd: 13 },
   { id: 'apexu1', name: 'Apex 50K 1 trade/day', ok30: 36, med: 3, bought: 16.2, cost: 60, lost: 4.9, pay: 14347, net: 11820, h2: 11700, p10h2: 6560, pp: 22, pd: 10 },
   { id: 'apexu', name: 'Apex 50K Ultra Prime', ok30: 34, med: 8, bought: 15.0, cost: 60, lost: 4.0, pay: 13231, net: 11700, h2: 11400, p10h2: 7406, pp: 30, pd: 13 },
