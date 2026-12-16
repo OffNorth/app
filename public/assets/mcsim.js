@@ -60,7 +60,7 @@ export function createMcSim({ t, esc }) {
   // Limites de comptes financés en même temps (recherche du 15/12/2026 ; seule celle de Topstep vient d'une page officielle)
   const PF_FIRMS = [
     { firm: 'Topstep', max: 5, def: 'topstepu', n: 5 },
-    { firm: 'Lucid Trading', max: 5, def: 'luciddailyu', n: 5 },
+    { firm: 'Lucid Trading', max: 5, def: 'luciddaily1', n: 5 },
     { firm: 'Apex', max: 20, def: 'apexu1', n: 0, warn: true }, // 0 par défaut (mode prudent) : bots / copie de trades peut-être interdits
     { firm: 'Alpha Futures', max: 3, def: 'alphas', n: 3 },
     { firm: 'Bulenox', max: 11, def: 'bulenox1', n: 3 },
