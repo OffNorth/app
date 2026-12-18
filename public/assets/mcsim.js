@@ -38,7 +38,7 @@ export function createMcSim({ t, esc }) {
       } else if (k === 'P' || k === 'F' || k === 'X') {
         if (k === 'P') np++; else if (k === 'F') nf++;
         marks.push({ k, day, bal: seg?.pts.at(-1)[1], why: e[2] });
-      } else if (k === 'S') { seg = { ph: 'f', no: np, pts: [[day, d.cap]] }; segs.push(seg); marks.push({ k, day }); }
+      } else if (k === 'S') { seg = { ph: 'f', no: np, pts: [[day, d.cap]] }; segs.push(seg); marks.push({ k, day, v: d.act || 0 }); if (d.act) { n -= d.act; net.push([day, n]); } } // frais d'activation du compte financé
       else if (k === 'W') {
         nw++; paid += e[3]; n += e[3]; net.push([day, n]);
         const b = (seg?.pts.at(-1)[1] ?? d.cap) - e[2];
@@ -80,11 +80,13 @@ export function createMcSim({ t, esc }) {
       const sel = S.pfSel[f.firm];
       const a = P.accounts.find((x) => x.id === sel.id);
       if (!a || !sel.n) continue;
-      const pru = S.pfMode === 'p', nets = pru ? ((h === 2 ? a.p2 : a.p0) ?? (h === 2 ? a.n2 : a.n0)) : (h === 2 ? a.n2 : a.n0), b = h === 2 ? a.b2 : a.b0;
-      const act = pru ? ((h === 2 ? a.c2 : a.c0) ?? 0) : 0; // activations moyennes / an (mode prudent)
+      // frais d'activation réels de la firme × activations moyennes / an (les parcours prudents p0/p2 avaient déjà − actFeeOld par activation)
+      const pru = S.pfMode === 'p', b = h === 2 ? a.b2 : a.b0, act = (h === 2 ? a.c2 : a.c0) ?? 0, fee = a.act ?? S.pf.actFee ?? 150;
+      const pp = pru ? (h === 2 ? a.p2 : a.p0) : null, nn = h === 2 ? a.n2 : a.n0;
+      const nets = pp ? pp.map((v) => v + ((S.pf.actFeeOld ?? 150) - fee) * act) : nn.map((v) => v - fee * act);
       for (let k = 0; k < sum.length; k++) sum[k] += sel.n * nets[k];
       const srt = [...nets].sort((x, y) => x - y);
-      const c1 = sel.n * (b * a.price + act * (S.pf.actFee ?? 150));
+      const c1 = sel.n * (b * a.price + act * fee);
       rows.push({ f, a, n: sel.n, med: srt[Math.floor((srt.length - 1) / 2)] * sel.n, cost: c1 });
       cost += c1; nAcc += sel.n;
     }
@@ -137,7 +139,7 @@ export function createMcSim({ t, esc }) {
     if (!d) return head + `<p class="tm-empty">${esc(t('mc.loading'))}</p>`;
     const st = d.stats;
     const tiles = [[t('mc.med'), fmt(st.med), cl(st.med)], [t('mc.p10'), fmt(st.p10), cl(st.p10)], [t('mc.p90'), fmt(st.p90), cl(st.p90)], [t('mc.pos'), `${st.pos} %`, ''],
-      [t('mc.first'), `${st.firstPass} %`, ''], [t('mc.passDays'), Number.isFinite(st.passDays) ? t('mc.days', { n: st.passDays }) : '—', ''], [t('mc.pays'), String(st.nPay), ''], ...(st.payP != null ? [[t('mc.payP'), `${st.payP} %`, st.payP >= 40 ? 'mcs-up' : st.payP < 25 ? 'mcs-dn' : ''], [t('mc.payDays'), t('mc.days', { n: st.payDays }), '']] : []), [t('mc.bought'), `${st.bought} × ${fmt(d.price)}`, '']]
+      [t('mc.first'), `${st.firstPass} %`, ''], [t('mc.passDays'), Number.isFinite(st.passDays) ? t('mc.days', { n: st.passDays }) : '—', ''], [t('mc.pays'), String(st.nPay), ''], ...(st.payP != null ? [[t('mc.payP'), `${st.payP} %`, st.payP >= 40 ? 'mcs-up' : st.payP < 25 ? 'mcs-dn' : ''], [t('mc.payDays'), t('mc.days', { n: st.payDays }), '']] : []), [t('mc.bought'), `${st.bought} × ${fmt(d.price)}`, ''], ...(st.actN != null ? [[t('mc.act'), d.act ? `${st.actN} × ${fmt(d.act)}` : t('mc.actNone'), '']] : [])]
       .map(([k, v, c]) => `<div class="mcs-tile"><span>${esc(k)}</span><b class="${c}">${esc(v)}</b></div>`).join('');
     return `${head}<div class="mcs-tiles">${tiles}</div>
       <div class="mcs-hist">${histSVG(d)}</div>
