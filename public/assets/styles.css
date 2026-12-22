@@ -2046,3 +2046,53 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 @media (prefers-reduced-motion: reduce) {
   :root[data-theme="dark"] .pt-welcome h2, :root[data-theme="dark"] .pt-h, :root[data-theme="dark"] .pt-eq, :root[data-theme="dark"] .paper .card:has(.pt-eq) { animation: none !important; }
 }
+
+/* ---------- LARP v172 : page Crypto (« whale desk ») ---------- */
+:root[data-theme="dark"] #view-crypto::before {
+  content: "🐋 WHALE DESK · CRYPTO"; display: block; margin: 2px 0 10px; font-family: var(--serif); font-size: 13px; font-weight: 700; letter-spacing: .32em; text-align: center;
+  background: linear-gradient(100deg, #b8236e, #ffb3d9 35%, #ff4fa3 55%, #ffe3f1 70%, #b8236e); background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: larp-shine 6s linear infinite;
+}
+/* Heatmap : cadre rose qui tourne, halo, reflet qui balaie */
+:root[data-theme="dark"] #view-crypto .treemap {
+  border: 2px solid transparent; overflow: hidden;
+  background: linear-gradient(#0b0509, #0b0509) padding-box, conic-gradient(from var(--larp-a, 0deg), #ffb3d9, #6b1745, #ff4fa3, #ffe3f1, #6b1745, #ffb3d9) border-box;
+  animation: larp-spin 7s linear infinite;
+  box-shadow: 0 0 50px rgba(255, 79, 163, .22), 0 24px 60px rgba(0, 0, 0, .6);
+}
+:root[data-theme="dark"] #view-crypto .treemap::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 30%; z-index: 5; pointer-events: none;
+  background: linear-gradient(105deg, transparent, rgba(255, 220, 240, .10) 45%, rgba(255, 255, 255, .16) 50%, rgba(255, 220, 240, .10) 55%, transparent);
+  transform: skewX(-18deg); animation: larp-tm-sweep 7s ease-in-out infinite;
+}
+@keyframes larp-tm-sweep { 0%, 55% { left: -40%; } 100% { left: 140%; } }
+/* Tuiles : effet verre bombé, survol qui grossit et brille */
+:root[data-theme="dark"] #view-crypto .tile { box-shadow: inset 0 0 0 1px rgba(10, 4, 8, .9), inset 0 0 0 2px rgba(255, 179, 217, .08); transition: filter .2s ease, transform .2s ease, box-shadow .2s ease, background-color .6s ease; }
+:root[data-theme="dark"] #view-crypto .tile::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .03) 38%, transparent 55%, rgba(0, 0, 0, .22));
+}
+@media (hover: hover) {
+  :root[data-theme="dark"] #view-crypto .tile:hover { z-index: 4; transform: scale(1.04); filter: brightness(1.18) saturate(1.15); box-shadow: 0 0 0 1px #ffb3d9, 0 0 26px rgba(255, 79, 163, .65), 0 10px 24px rgba(0, 0, 0, .6); }
+}
+:root[data-theme="dark"] #view-crypto .tile .sym { font-family: var(--serif); letter-spacing: .03em; text-shadow: 0 0 10px rgba(0, 0, 0, .5), 0 1px 2px rgba(0, 0, 0, .6); }
+:root[data-theme="dark"] #view-crypto .tile .pct { text-shadow: 0 0 10px rgba(255, 255, 255, .35), 0 1px 2px rgba(0, 0, 0, .5); }
+:root[data-theme="dark"] #view-crypto .tile .logo { filter: drop-shadow(0 0 8px rgba(255, 255, 255, .35)) drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+/* La plus grosse crypto : couronne */
+:root[data-theme="dark"] #view-crypto .treemap .tile:first-child .sym::after { content: " 👑"; filter: drop-shadow(0 0 6px rgba(255, 220, 120, .8)); }
+/* Chiffres du marché */
+:root[data-theme="dark"] #crypto-stats .stat-value { background: linear-gradient(100deg, #ffe3f1, #ffb3d9 40%, #ff4fa3 60%, #ffe3f1); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* Plus fortes hausses / baisses */
+:root[data-theme="dark"] #crypto-movers h2, :root[data-theme="dark"] #crypto-movers h3 { font-family: var(--serif); letter-spacing: .06em; }
+:root[data-theme="dark"] #crypto-movers h3.pos::before { content: "🚀 "; }
+:root[data-theme="dark"] #crypto-movers h3.neg::before { content: "🩸 "; }
+:root[data-theme="dark"] #crypto-movers .mv-row { border-top-color: rgba(255, 79, 163, .15); transition: transform .15s ease, background .2s ease; border-radius: 8px; padding-left: 6px; padding-right: 6px; }
+@media (hover: hover) { :root[data-theme="dark"] #crypto-movers .mv-row:hover { transform: translateX(3px); background: linear-gradient(90deg, rgba(255, 79, 163, .14), transparent); box-shadow: inset 3px 0 0 #ff4fa3; } }
+:root[data-theme="dark"] #crypto-movers .mv-logo { box-shadow: 0 0 0 1.5px rgba(255, 179, 217, .7), 0 0 10px rgba(255, 79, 163, .5); }
+:root[data-theme="dark"] #crypto-movers .mv-p b { text-shadow: 0 0 10px currentColor; }
+:root[data-theme="dark"] #crypto-movers .mv-l strong { font-family: var(--serif); letter-spacing: .02em; }
+/* Légende */
+:root[data-theme="dark"] #view-crypto .legend { color: #b796a9; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="dark"] #view-crypto::before, :root[data-theme="dark"] #view-crypto .treemap, :root[data-theme="dark"] #view-crypto .treemap::after { animation: none !important; }
+}
