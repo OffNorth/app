@@ -1764,3 +1764,96 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 /* Historique complet d'un compte (v151) : nombre de trades et export CSV */
 .tm-full { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; font-size: 11px; color: var(--tm-mut); font-family: var(--tm-mono); border-bottom: 1px solid var(--tm-line); }
 .tm-full .tm-grp { margin-left: auto; }
+
+/* ==========================================================================
+   Thème « LARP » (v169) : desk de trading privé, noir et or, chiffres qui brillent.
+   Appliqué au thème sombre (par défaut) ; le thème clair reste sobre. Tout reste du paper trading.
+   ========================================================================== */
+:root[data-theme="dark"] {
+  --bg: #060509;
+  --surface: #0f0d0a;
+  --surface-2: #17140f;
+  --border: rgba(212, 175, 55, .2);
+  --text: #f5eedb;
+  --muted: #a99f88;
+  --up: #2ee59d;
+  --down: #ff4d6d;
+  --warn: #f5c451;
+  --accent: #e3c065;
+  --gold: #d4af37;
+  --gold-2: #f7e08b;
+  --gold-3: #9c7a1e;
+  --serif: "Didot", "Bodoni 72", "Bodoni MT", "Playfair Display", "Cormorant Garamond", Georgia, "Times New Roman", serif;
+}
+:root[data-theme="dark"] body {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(212, 175, 55, .13), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(46, 229, 157, .06), transparent 60%),
+    linear-gradient(rgba(212, 175, 55, .035) 1px, transparent 1px) 0 0 / 100% 44px,
+    var(--bg);
+  background-attachment: fixed;
+}
+/* En-tête : marque en lettres d'or, badge « Private desk » */
+:root[data-theme="dark"] .topbar { border-bottom: 1px solid transparent; border-image: linear-gradient(90deg, transparent, var(--gold), transparent) 1; }
+:root[data-theme="dark"] .brand h1 {
+  font-family: var(--serif); font-weight: 700; font-size: 25px; letter-spacing: .14em; text-transform: uppercase;
+  background: linear-gradient(100deg, var(--gold-3) 0%, var(--gold-2) 30%, var(--gold) 50%, var(--gold-2) 70%, var(--gold-3) 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: larp-shine 6s linear infinite;
+  display: inline-flex; align-items: center; gap: 10px;
+}
+:root[data-theme="dark"] .brand h1::after {
+  content: "PRIVATE DESK"; font-family: var(--font); font-size: 9.5px; font-weight: 800; letter-spacing: .18em;
+  padding: 3px 7px; border-radius: 99px; border: 1px solid rgba(212, 175, 55, .55);
+  color: var(--gold-2); -webkit-text-fill-color: var(--gold-2); background: rgba(212, 175, 55, .08);
+}
+@keyframes larp-shine { to { background-position: -220% 0; } }
+:root[data-theme="dark"] .subtitle { letter-spacing: .04em; }
+:root[data-theme="dark"] .icon-btn { background: linear-gradient(180deg, #1b1710, #0e0c09); border-color: rgba(212, 175, 55, .35); color: var(--gold-2); }
+:root[data-theme="dark"] .lang-select { border-color: rgba(212, 175, 55, .35); }
+
+/* Cartes : bord doré, lueur, légère élévation au survol */
+:root[data-theme="dark"] :is(.stat, .paper .card, .home .card, .fav-org.card, .rates-box .card, .btc-net .card, .corr-card.card, .movers, .market-clock, .pt-stats, .doc .card) {
+  background:
+    linear-gradient(180deg, rgba(23, 20, 15, .96), rgba(10, 9, 7, .96)) padding-box,
+    linear-gradient(140deg, rgba(247, 224, 139, .55), rgba(212, 175, 55, .08) 35%, rgba(212, 175, 55, .08) 65%, rgba(247, 224, 139, .35)) border-box;
+  border: 1px solid transparent;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(247, 224, 139, .06);
+}
+@media (hover: hover) {
+  :root[data-theme="dark"] :is(.home .card, .paper .card, .stat, .movers):hover { box-shadow: 0 14px 40px rgba(0, 0, 0, .5), 0 0 0 1px rgba(212, 175, 55, .25), 0 0 28px rgba(212, 175, 55, .12); }
+}
+:root[data-theme="dark"] :is(.home-card h2, .movers h2, .paper h2, .doc h1, .doc h2) { font-family: var(--serif); letter-spacing: .03em; color: var(--gold-2); }
+:root[data-theme="dark"] :is(.stat-label, .home-card h3, .seg-label) { color: #c9b27a; letter-spacing: .12em; }
+:root[data-theme="dark"] .stat-value { font-family: var(--serif); letter-spacing: .02em; }
+
+/* Gains / pertes : chiffres qui brillent */
+:root[data-theme="dark"] :is(.pos, .stat-sub.pos) { text-shadow: 0 0 12px rgba(46, 229, 157, .35); }
+:root[data-theme="dark"] :is(.neg, .stat-sub.neg) { text-shadow: 0 0 12px rgba(255, 77, 109, .3); }
+:root[data-theme="dark"] :is(.home-demo b, .pf-evo-v b) { font-family: var(--serif); font-size: 1.35em; }
+
+/* Boutons : lingot d'or */
+:root[data-theme="dark"] .btn-primary, :root[data-theme="dark"] .btn-trade {
+  background: linear-gradient(180deg, var(--gold-2), var(--gold) 55%, var(--gold-3)); color: #1a1405; border-color: rgba(247, 224, 139, .6);
+  box-shadow: 0 6px 18px rgba(212, 175, 55, .25), inset 0 1px 0 rgba(255, 255, 255, .35); font-weight: 800; letter-spacing: .02em;
+}
+:root[data-theme="dark"] .btn-primary:active, :root[data-theme="dark"] .btn-trade:active { background: var(--gold-3); }
+:root[data-theme="dark"] .btn:not(.btn-primary):not(.btn-trade) { border-color: rgba(212, 175, 55, .3); }
+:root[data-theme="dark"] .seg { border-color: rgba(212, 175, 55, .22); }
+:root[data-theme="dark"] .seg button[aria-pressed="true"] { background: linear-gradient(180deg, #2a2213, #17130b); color: var(--gold-2); box-shadow: inset 0 0 0 1px rgba(212, 175, 55, .45); }
+
+/* Barre d'onglets : onglet actif en or */
+:root[data-theme="dark"] .tabbar { border-top: 1px solid transparent; border-image: linear-gradient(90deg, transparent, rgba(212, 175, 55, .7), transparent) 1; }
+:root[data-theme="dark"] .tabbar button[aria-current="page"] { color: var(--gold-2); background: radial-gradient(60% 80% at 50% 100%, rgba(212, 175, 55, .22), transparent 70%); text-shadow: 0 0 10px rgba(247, 224, 139, .45); }
+:root[data-theme="dark"] .tabbar button[aria-current="page"] svg { filter: drop-shadow(0 0 6px rgba(247, 224, 139, .55)); }
+
+/* Bandeau défilant : ruban de cotations doré */
+:root[data-theme="dark"] .ticker { border-top-color: rgba(212, 175, 55, .3); background: linear-gradient(90deg, rgba(212, 175, 55, .05), rgba(0, 0, 0, .2), rgba(212, 175, 55, .05)); }
+:root[data-theme="dark"] .banner { background: rgba(212, 175, 55, .08); border-color: rgba(212, 175, 55, .35); color: var(--gold-2); }
+:root[data-theme="dark"] ::selection { background: rgba(212, 175, 55, .35); color: #fff; }
+:root[data-theme="dark"] a { color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) { :root[data-theme="dark"] .brand h1 { animation: none; } }
+:root[data-theme="dark"] .brand h1::after { white-space: nowrap; }
+@media (max-width: 480px) { :root[data-theme="dark"] .brand h1 { font-size: 22px; letter-spacing: .1em; } :root[data-theme="dark"] .brand h1::after { display: none; } }
