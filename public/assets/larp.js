@@ -1,4 +1,4 @@
-// Thème « LARP » (thème sombre seulement) : poussière d'or qui flotte en fond, étincelles sur la marque,
+// Thème « LARP » (thème sombre seulement) : paillettes roses qui flotte en fond, étincelles sur la marque,
 // reflet doré qui balaie les cartes. Purement décoratif : rien n'est envoyé, rien n'est stocké.
 // Coupé si l'appareil demande moins d'animations (prefers-reduced-motion) ou si l'onglet est caché.
 (function () {
@@ -38,9 +38,9 @@
       if (p.y < -10) parts[i] = p = spawn(false);
       var a = p.a * (0.55 + 0.45 * Math.sin(p.tw));
       var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 4);
-      g.addColorStop(0, 'rgba(255,236,170,' + a + ')');
-      g.addColorStop(0.4, 'rgba(212,175,55,' + a * 0.5 + ')');
-      g.addColorStop(1, 'rgba(212,175,55,0)');
+      g.addColorStop(0, 'rgba(255,200,230,' + a + ')');
+      g.addColorStop(0.4, 'rgba(255,79,163,' + a * 0.5 + ')');
+      g.addColorStop(1, 'rgba(255,79,163,0)');
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 4, 0, Math.PI * 2); ctx.fill();
     }

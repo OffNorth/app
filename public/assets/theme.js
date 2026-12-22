@@ -4,7 +4,7 @@
 (function () {
   var KEY = 'marches:theme';
   var MODES = ['auto', 'dark', 'light'];
-  var BG = { dark: '#060509', light: '#eef1f4' };
+  var BG = { dark: '#09040a', light: '#eef1f4' };
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
   function read() {
     // Par défaut : sombre (style terminal) ; « auto » suit l'appareil quand on le choisit

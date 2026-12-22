@@ -1766,30 +1766,30 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .tm-full .tm-grp { margin-left: auto; }
 
 /* ==========================================================================
-   Thème « LARP » (v169) : desk de trading privé, noir et or, chiffres qui brillent.
+   Thème « LARP » (v169, rose en v171) : desk de trading privé, noir et rose, chiffres qui brillent.
    Appliqué au thème sombre (par défaut) ; le thème clair reste sobre. Tout reste du paper trading.
    ========================================================================== */
 :root[data-theme="dark"] {
-  --bg: #060509;
-  --surface: #0f0d0a;
-  --surface-2: #17140f;
-  --border: rgba(212, 175, 55, .2);
-  --text: #f5eedb;
-  --muted: #a99f88;
+  --bg: #09040a;
+  --surface: #0f090d;
+  --surface-2: #170e13;
+  --border: rgba(255, 79, 163, .2);
+  --text: #fbeaf3;
+  --muted: #b796a9;
   --up: #2ee59d;
   --down: #ff4d6d;
-  --warn: #f5c451;
-  --accent: #e3c065;
-  --gold: #d4af37;
-  --gold-2: #f7e08b;
-  --gold-3: #9c7a1e;
+  --warn: #ffc36b;
+  --accent: #ff8cc6;
+  --gold: #ff4fa3;
+  --gold-2: #ffb3d9;
+  --gold-3: #b8236e;
   --serif: "Didot", "Bodoni 72", "Bodoni MT", "Playfair Display", "Cormorant Garamond", Georgia, "Times New Roman", serif;
 }
 :root[data-theme="dark"] body {
   background:
-    radial-gradient(1200px 600px at 85% -10%, rgba(212, 175, 55, .13), transparent 60%),
+    radial-gradient(1200px 600px at 85% -10%, rgba(255, 79, 163, .13), transparent 60%),
     radial-gradient(900px 500px at -10% 110%, rgba(46, 229, 157, .06), transparent 60%),
-    linear-gradient(rgba(212, 175, 55, .035) 1px, transparent 1px) 0 0 / 100% 44px,
+    linear-gradient(rgba(255, 79, 163, .035) 1px, transparent 1px) 0 0 / 100% 44px,
     var(--bg);
   background-attachment: fixed;
 }
@@ -1805,27 +1805,27 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 }
 :root[data-theme="dark"] .brand h1::after {
   content: "PRIVATE DESK"; font-family: var(--font); font-size: 9.5px; font-weight: 800; letter-spacing: .18em;
-  padding: 3px 7px; border-radius: 99px; border: 1px solid rgba(212, 175, 55, .55);
-  color: var(--gold-2); -webkit-text-fill-color: var(--gold-2); background: rgba(212, 175, 55, .08);
+  padding: 3px 7px; border-radius: 99px; border: 1px solid rgba(255, 79, 163, .55);
+  color: var(--gold-2); -webkit-text-fill-color: var(--gold-2); background: rgba(255, 79, 163, .08);
 }
 @keyframes larp-shine { to { background-position: -220% 0; } }
 :root[data-theme="dark"] .subtitle { letter-spacing: .04em; }
-:root[data-theme="dark"] .icon-btn { background: linear-gradient(180deg, #1b1710, #0e0c09); border-color: rgba(212, 175, 55, .35); color: var(--gold-2); }
-:root[data-theme="dark"] .lang-select { border-color: rgba(212, 175, 55, .35); }
+:root[data-theme="dark"] .icon-btn { background: linear-gradient(180deg, #1b0f16, #0e080c); border-color: rgba(255, 79, 163, .35); color: var(--gold-2); }
+:root[data-theme="dark"] .lang-select { border-color: rgba(255, 79, 163, .35); }
 
 /* Cartes : bord doré, lueur, légère élévation au survol */
 :root[data-theme="dark"] :is(.stat, .paper .card, .home .card, .fav-org.card, .rates-box .card, .btc-net .card, .corr-card.card, .movers, .market-clock, .pt-stats, .doc .card) {
   background:
-    linear-gradient(180deg, rgba(23, 20, 15, .96), rgba(10, 9, 7, .96)) padding-box,
-    linear-gradient(140deg, rgba(247, 224, 139, .55), rgba(212, 175, 55, .08) 35%, rgba(212, 175, 55, .08) 65%, rgba(247, 224, 139, .35)) border-box;
+    linear-gradient(180deg, rgba(23, 14, 19, .96), rgba(10, 6, 9, .96)) padding-box,
+    linear-gradient(140deg, rgba(255, 179, 217, .55), rgba(255, 79, 163, .08) 35%, rgba(255, 79, 163, .08) 65%, rgba(255, 179, 217, .35)) border-box;
   border: 1px solid transparent;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(247, 224, 139, .06);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 179, 217, .06);
 }
 @media (hover: hover) {
-  :root[data-theme="dark"] :is(.home .card, .paper .card, .stat, .movers):hover { box-shadow: 0 14px 40px rgba(0, 0, 0, .5), 0 0 0 1px rgba(212, 175, 55, .25), 0 0 28px rgba(212, 175, 55, .12); }
+  :root[data-theme="dark"] :is(.home .card, .paper .card, .stat, .movers):hover { box-shadow: 0 14px 40px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 79, 163, .25), 0 0 28px rgba(255, 79, 163, .12); }
 }
 :root[data-theme="dark"] :is(.home-card h2, .movers h2, .paper h2, .doc h1, .doc h2) { font-family: var(--serif); letter-spacing: .03em; color: var(--gold-2); }
-:root[data-theme="dark"] :is(.stat-label, .home-card h3, .seg-label) { color: #c9b27a; letter-spacing: .12em; }
+:root[data-theme="dark"] :is(.stat-label, .home-card h3, .seg-label) { color: #e9a3c8; letter-spacing: .12em; }
 :root[data-theme="dark"] .stat-value { font-family: var(--serif); letter-spacing: .02em; }
 
 /* Gains / pertes : chiffres qui brillent */
@@ -1835,23 +1835,23 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 
 /* Boutons : lingot d'or */
 :root[data-theme="dark"] .btn-primary, :root[data-theme="dark"] .btn-trade {
-  background: linear-gradient(180deg, var(--gold-2), var(--gold) 55%, var(--gold-3)); color: #1a1405; border-color: rgba(247, 224, 139, .6);
-  box-shadow: 0 6px 18px rgba(212, 175, 55, .25), inset 0 1px 0 rgba(255, 255, 255, .35); font-weight: 800; letter-spacing: .02em;
+  background: linear-gradient(180deg, var(--gold-2), var(--gold) 55%, var(--gold-3)); color: #2a0418; border-color: rgba(255, 179, 217, .6);
+  box-shadow: 0 6px 18px rgba(255, 79, 163, .25), inset 0 1px 0 rgba(255, 255, 255, .35); font-weight: 800; letter-spacing: .02em;
 }
 :root[data-theme="dark"] .btn-primary:active, :root[data-theme="dark"] .btn-trade:active { background: var(--gold-3); }
-:root[data-theme="dark"] .btn:not(.btn-primary):not(.btn-trade) { border-color: rgba(212, 175, 55, .3); }
-:root[data-theme="dark"] .seg { border-color: rgba(212, 175, 55, .22); }
-:root[data-theme="dark"] .seg button[aria-pressed="true"] { background: linear-gradient(180deg, #2a2213, #17130b); color: var(--gold-2); box-shadow: inset 0 0 0 1px rgba(212, 175, 55, .45); }
+:root[data-theme="dark"] .btn:not(.btn-primary):not(.btn-trade) { border-color: rgba(255, 79, 163, .3); }
+:root[data-theme="dark"] .seg { border-color: rgba(255, 79, 163, .22); }
+:root[data-theme="dark"] .seg button[aria-pressed="true"] { background: linear-gradient(180deg, #2a1220, #170a11); color: var(--gold-2); box-shadow: inset 0 0 0 1px rgba(255, 79, 163, .45); }
 
 /* Barre d'onglets : onglet actif en or */
-:root[data-theme="dark"] .tabbar { border-top: 1px solid transparent; border-image: linear-gradient(90deg, transparent, rgba(212, 175, 55, .7), transparent) 1; }
-:root[data-theme="dark"] .tabbar button[aria-current="page"] { color: var(--gold-2); background: radial-gradient(60% 80% at 50% 100%, rgba(212, 175, 55, .22), transparent 70%); text-shadow: 0 0 10px rgba(247, 224, 139, .45); }
-:root[data-theme="dark"] .tabbar button[aria-current="page"] svg { filter: drop-shadow(0 0 6px rgba(247, 224, 139, .55)); }
+:root[data-theme="dark"] .tabbar { border-top: 1px solid transparent; border-image: linear-gradient(90deg, transparent, rgba(255, 79, 163, .7), transparent) 1; }
+:root[data-theme="dark"] .tabbar button[aria-current="page"] { color: var(--gold-2); background: radial-gradient(60% 80% at 50% 100%, rgba(255, 79, 163, .22), transparent 70%); text-shadow: 0 0 10px rgba(255, 179, 217, .45); }
+:root[data-theme="dark"] .tabbar button[aria-current="page"] svg { filter: drop-shadow(0 0 6px rgba(255, 179, 217, .55)); }
 
 /* Bandeau défilant : ruban de cotations doré */
-:root[data-theme="dark"] .ticker { border-top-color: rgba(212, 175, 55, .3); background: linear-gradient(90deg, rgba(212, 175, 55, .05), rgba(0, 0, 0, .2), rgba(212, 175, 55, .05)); }
-:root[data-theme="dark"] .banner { background: rgba(212, 175, 55, .08); border-color: rgba(212, 175, 55, .35); color: var(--gold-2); }
-:root[data-theme="dark"] ::selection { background: rgba(212, 175, 55, .35); color: #fff; }
+:root[data-theme="dark"] .ticker { border-top-color: rgba(255, 79, 163, .3); background: linear-gradient(90deg, rgba(255, 79, 163, .05), rgba(0, 0, 0, .2), rgba(255, 79, 163, .05)); }
+:root[data-theme="dark"] .banner { background: rgba(255, 79, 163, .08); border-color: rgba(255, 79, 163, .35); color: var(--gold-2); }
+:root[data-theme="dark"] ::selection { background: rgba(255, 79, 163, .35); color: #fff; }
 :root[data-theme="dark"] a { color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) { :root[data-theme="dark"] .brand h1 { animation: none; } }
@@ -1873,7 +1873,7 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 :root[data-theme="dark"] .brand h1 { position: relative; overflow: visible; }
 .larp-spark {
   position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; pointer-events: none;
-  background: radial-gradient(circle, #fff 0 12%, rgba(255, 236, 170, .9) 18%, transparent 60%);
+  background: radial-gradient(circle, #fff 0 12%, rgba(255, 200, 230, .9) 18%, transparent 60%);
   clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
   animation: larp-spark 1.4s ease-out forwards;
 }
@@ -1882,7 +1882,7 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 :root[data-theme="dark"] :is(.home .card, .paper .card, .stat, .movers) { position: relative; overflow: hidden; }
 :root[data-theme="dark"] :is(.home .card, .paper .card, .stat, .movers)::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%; pointer-events: none; z-index: 2;
-  background: linear-gradient(105deg, transparent, rgba(247, 224, 139, .13) 45%, rgba(255, 255, 255, .18) 50%, rgba(247, 224, 139, .13) 55%, transparent);
+  background: linear-gradient(105deg, transparent, rgba(255, 179, 217, .13) 45%, rgba(255, 255, 255, .18) 50%, rgba(255, 179, 217, .13) 55%, transparent);
   transform: skewX(-18deg); opacity: 0;
 }
 :root[data-theme="dark"] .larp-sweep::before { animation: larp-sweep 1.5s ease-in-out; }
@@ -1901,7 +1901,7 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 /* Trait doré qui court sous l'en-tête */
 :root[data-theme="dark"] .topbar::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent 0%, transparent 40%, #fff6d0 50%, transparent 60%, transparent 100%) 0 0 / 250% 100%;
+  background: linear-gradient(90deg, transparent 0%, transparent 40%, #ffe3f1 50%, transparent 60%, transparent 100%) 0 0 / 250% 100%;
   animation: larp-run 5s linear infinite; opacity: .8;
 }
 @keyframes larp-run { from { background-position: 100% 0; } to { background-position: -150% 0; } }
@@ -1912,78 +1912,137 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 :root[data-theme="dark"] .home > *:nth-child(n+6) { animation-delay: .3s; }
 @keyframes larp-rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
 /* Barre de défilement dorée */
-:root[data-theme="dark"] { scrollbar-color: #8a6d1f #0b0a07; }
+:root[data-theme="dark"] { scrollbar-color: #8a1f57 #0b060a; }
 :root[data-theme="dark"] ::-webkit-scrollbar { width: 10px; height: 10px; }
-:root[data-theme="dark"] ::-webkit-scrollbar-track { background: #0b0a07; }
-:root[data-theme="dark"] ::-webkit-scrollbar-thumb { background: linear-gradient(180deg, var(--gold-2), var(--gold-3)); border-radius: 99px; border: 2px solid #0b0a07; }
+:root[data-theme="dark"] ::-webkit-scrollbar-track { background: #0b060a; }
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb { background: linear-gradient(180deg, var(--gold-2), var(--gold-3)); border-radius: 99px; border: 2px solid #0b060a; }
 /* Icônes de l'en-tête : halo doré au survol */
-@media (hover: hover) { :root[data-theme="dark"] .icon-btn:hover { box-shadow: 0 0 0 1px rgba(247, 224, 139, .5), 0 0 18px rgba(212, 175, 55, .35); } }
+@media (hover: hover) { :root[data-theme="dark"] .icon-btn:hover { box-shadow: 0 0 0 1px rgba(255, 179, 217, .5), 0 0 18px rgba(255, 79, 163, .35); } }
 @media (prefers-reduced-motion: reduce) {
   :root[data-theme="dark"] .topbar::after, :root[data-theme="dark"] .home > *, .larp-spark, :root[data-theme="dark"] .larp-sweep::before { animation: none !important; }
 }
 
 /* ---------- LARP v170 : catégorie Bot, terminal « private desk » noir et or ---------- */
 :root[data-theme="dark"] .tm {
-  --tm-bg0: #050407; --tm-bg1: #0d0b08; --tm-bg2: #16130d; --tm-line: rgba(212, 175, 55, .22); --tm-grid: #15120c;
-  --tm-txt: #e9dfc6; --tm-mut: #a99c7f; --tm-hi: #fff4d6;
-  --tm-up: #2ee59d; --tm-dn: #ff4d6d; --tm-wn: #f5c451; --tm-acc: #f7e08b;
+  --tm-bg0: #080308; --tm-bg1: #0d070b; --tm-bg2: #160c12; --tm-line: rgba(255, 79, 163, .22); --tm-grid: #150b11;
+  --tm-txt: #f3dfea; --tm-mut: #b393a4; --tm-hi: #fff0f7;
+  --tm-up: #2ee59d; --tm-dn: #ff4d6d; --tm-wn: #ffc36b; --tm-acc: #ffb3d9;
   position: relative; overflow: hidden;
   border: 1px solid transparent;
   background:
-    radial-gradient(800px 260px at 50% -80px, rgba(212, 175, 55, .16), transparent 70%) padding-box,
-    linear-gradient(#050407, #050407) padding-box,
-    linear-gradient(135deg, #f7e08b, #6b5214 25%, #d4af37 50%, #6b5214 75%, #f7e08b) border-box;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 20px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(212, 175, 55, .12);
+    radial-gradient(800px 260px at 50% -80px, rgba(255, 79, 163, .16), transparent 70%) padding-box,
+    linear-gradient(#080308, #080308) padding-box,
+    linear-gradient(135deg, #ffb3d9, #6b1745 25%, #ff4fa3 50%, #6b1745 75%, #ffb3d9) border-box;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 20px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(255, 79, 163, .12);
 }
 /* Rayon doré qui balaie le haut du terminal */
 :root[data-theme="dark"] .tm::before {
   content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 3; pointer-events: none;
-  background: linear-gradient(90deg, transparent 0%, transparent 35%, #fff6d0 50%, transparent 65%, transparent 100%) 0 0 / 260% 100%;
+  background: linear-gradient(90deg, transparent 0%, transparent 35%, #ffe3f1 50%, transparent 65%, transparent 100%) 0 0 / 260% 100%;
   animation: larp-run 4s linear infinite;
 }
-:root[data-theme="dark"] :is(.tm-panel, .tm-status, .tm-foot, .tm-acct, .tm-acct-bar, .tm-stat) { background: linear-gradient(180deg, rgba(22, 19, 13, .92), rgba(9, 8, 6, .92)); }
+:root[data-theme="dark"] :is(.tm-panel, .tm-status, .tm-foot, .tm-acct, .tm-acct-bar, .tm-stat) { background: linear-gradient(180deg, rgba(22, 12, 18, .92), rgba(9, 5, 8, .92)); }
 /* En-têtes de panneaux : lettres d'or */
-:root[data-theme="dark"] .tm-ph { background: linear-gradient(90deg, rgba(212, 175, 55, .14), rgba(212, 175, 55, .02) 60%, transparent); border-bottom-color: rgba(212, 175, 55, .35); }
+:root[data-theme="dark"] .tm-ph { background: linear-gradient(90deg, rgba(255, 79, 163, .14), rgba(255, 79, 163, .02) 60%, transparent); border-bottom-color: rgba(255, 79, 163, .35); }
 :root[data-theme="dark"] .tm-ph > span:first-child:not(.tm-firm) {
-  background: linear-gradient(100deg, #9c7a1e, #f7e08b 40%, #d4af37 60%, #9c7a1e); background-size: 220% 100%;
+  background: linear-gradient(100deg, #b8236e, #ffb3d9 40%, #ff4fa3 60%, #b8236e); background-size: 220% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: larp-shine 7s linear infinite; font-weight: 800;
 }
-:root[data-theme="dark"] .tm-k { color: #c9b27a; letter-spacing: .14em; }
-:root[data-theme="dark"] .tm b, :root[data-theme="dark"] .tm-v { text-shadow: 0 0 10px rgba(255, 236, 170, .18); }
+:root[data-theme="dark"] .tm-k { color: #e9a3c8; letter-spacing: .14em; }
+:root[data-theme="dark"] .tm b, :root[data-theme="dark"] .tm-v { text-shadow: 0 0 10px rgba(255, 200, 230, .18); }
 :root[data-theme="dark"] .tm .up { text-shadow: 0 0 10px rgba(46, 229, 157, .45); }
 :root[data-theme="dark"] .tm .dn { text-shadow: 0 0 10px rgba(255, 77, 109, .35); }
 /* Boutons du terminal */
-:root[data-theme="dark"] :is(.tm-acct-open, .tm-acct-all, .tm-grp, .bx-chip) { border-color: rgba(212, 175, 55, .35); }
-:root[data-theme="dark"] .tm-acct-open { background: linear-gradient(180deg, #2a2213, #14100a); color: #f7e08b; }
-:root[data-theme="dark"] :is(.bx-per .tm-grp[aria-pressed="true"]) { background: linear-gradient(180deg, #f7e08b, #d4af37 55%, #9c7a1e); color: #1a1405; }
-:root[data-theme="dark"] .bx-chip[aria-pressed="true"] { color: #f7e08b; border-color: #d4af37; box-shadow: 0 0 12px rgba(212, 175, 55, .3); }
+:root[data-theme="dark"] :is(.tm-acct-open, .tm-acct-all, .tm-grp, .bx-chip) { border-color: rgba(255, 79, 163, .35); }
+:root[data-theme="dark"] .tm-acct-open { background: linear-gradient(180deg, #2a1220, #140a10); color: #ffb3d9; }
+:root[data-theme="dark"] :is(.bx-per .tm-grp[aria-pressed="true"]) { background: linear-gradient(180deg, #ffb3d9, #ff4fa3 55%, #b8236e); color: #2a0418; }
+:root[data-theme="dark"] .bx-chip[aria-pressed="true"] { color: #ffb3d9; border-color: #ff4fa3; box-shadow: 0 0 12px rgba(255, 79, 163, .3); }
 /* Cartes des comptes : cadre doré, reflet, compte financé qui scintille */
 :root[data-theme="dark"] .bx-card {
   position: relative; overflow: hidden; border: 1px solid transparent;
-  background: linear-gradient(180deg, #17130d, #0a0906) padding-box, linear-gradient(140deg, rgba(247, 224, 139, .6), rgba(212, 175, 55, .1) 40%, rgba(212, 175, 55, .1) 60%, rgba(247, 224, 139, .4)) border-box;
+  background: linear-gradient(180deg, #170c13, #0a0608) padding-box, linear-gradient(140deg, rgba(255, 179, 217, .6), rgba(255, 79, 163, .1) 40%, rgba(255, 79, 163, .1) 60%, rgba(255, 179, 217, .4)) border-box;
   transition: transform .2s ease, box-shadow .2s ease;
 }
 :root[data-theme="dark"] .bx-card::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%; pointer-events: none;
-  background: linear-gradient(105deg, transparent, rgba(247, 224, 139, .14) 45%, rgba(255, 255, 255, .2) 50%, rgba(247, 224, 139, .14) 55%, transparent);
+  background: linear-gradient(105deg, transparent, rgba(255, 179, 217, .14) 45%, rgba(255, 255, 255, .2) 50%, rgba(255, 179, 217, .14) 55%, transparent);
   transform: skewX(-18deg); opacity: 0;
 }
 @media (hover: hover) {
-  :root[data-theme="dark"] .bx-card:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(0, 0, 0, .55), 0 0 22px rgba(212, 175, 55, .22); }
+  :root[data-theme="dark"] .bx-card:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(0, 0, 0, .55), 0 0 22px rgba(255, 79, 163, .22); }
   :root[data-theme="dark"] .bx-card:hover::before { animation: larp-sweep 1.1s ease-in-out; }
 }
 :root[data-theme="dark"] .bx-card.bx-funded {
-  background: linear-gradient(180deg, #1d170b, #0b0905) padding-box, conic-gradient(from var(--larp-a, 0deg), #f7e08b, #6b5214, #d4af37, #fff6d0, #6b5214, #f7e08b) border-box;
-  animation: larp-spin 5s linear infinite; box-shadow: 0 0 26px rgba(212, 175, 55, .28);
+  background: linear-gradient(180deg, #1d0a14, #0b0508) padding-box, conic-gradient(from var(--larp-a, 0deg), #ffb3d9, #6b1745, #ff4fa3, #ffe3f1, #6b1745, #ffb3d9) border-box;
+  animation: larp-spin 5s linear infinite; box-shadow: 0 0 26px rgba(255, 79, 163, .28);
 }
-:root[data-theme="dark"] .bx-card.bx-funded .bx-card-h::after { content: "👑"; margin-left: 4px; filter: drop-shadow(0 0 6px rgba(247, 224, 139, .7)); }
+:root[data-theme="dark"] .bx-card.bx-funded .bx-card-h::after { content: "👑"; margin-left: 4px; filter: drop-shadow(0 0 6px rgba(255, 179, 217, .7)); }
 @property --larp-a { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
 @keyframes larp-spin { to { --larp-a: 360deg; } }
-:root[data-theme="dark"] .bx-bar { background: #1a160e; box-shadow: inset 0 0 0 1px rgba(212, 175, 55, .18); }
+:root[data-theme="dark"] .bx-bar { background: #1a0d15; box-shadow: inset 0 0 0 1px rgba(255, 79, 163, .18); }
 :root[data-theme="dark"] .bx-bar i.bx-ok { background: linear-gradient(90deg, #1aa36d, #2ee59d); box-shadow: 0 0 10px rgba(46, 229, 157, .5); }
-:root[data-theme="dark"] .bx-h { color: #e3c065; letter-spacing: .16em; }
-:root[data-theme="dark"] .bx-h::before { content: "◆ "; color: #d4af37; }
-:root[data-theme="dark"] :is(.bx-banner, .bx-an) { background: linear-gradient(90deg, rgba(212, 175, 55, .07), rgba(13, 11, 8, .95)); border-color: rgba(212, 175, 55, .3); }
+:root[data-theme="dark"] .bx-h { color: #ff8cc6; letter-spacing: .16em; }
+:root[data-theme="dark"] .bx-h::before { content: "◆ "; color: #ff4fa3; }
+:root[data-theme="dark"] :is(.bx-banner, .bx-an) { background: linear-gradient(90deg, rgba(255, 79, 163, .07), rgba(13, 7, 11, .95)); border-color: rgba(255, 79, 163, .3); }
 @media (prefers-reduced-motion: reduce) {
   :root[data-theme="dark"] .tm::before, :root[data-theme="dark"] .tm-ph > span:first-child:not(.tm-firm), :root[data-theme="dark"] .bx-card.bx-funded { animation: none !important; }
+}
+
+/* ---------- LARP v171 : page Compte (compte démo, portefeuille, agents IA) ---------- */
+:root[data-theme="dark"] .pt-welcome h2, :root[data-theme="dark"] .pt-h {
+  font-family: var(--serif); letter-spacing: .03em;
+  background: linear-gradient(100deg, #b8236e, #ffb3d9 35%, #ff4fa3 55%, #ffe3f1 70%, #b8236e); background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: larp-shine 6s linear infinite;
+}
+:root[data-theme="dark"] .pt-h::before { content: "✦"; -webkit-text-fill-color: #ff4fa3; color: #ff4fa3; filter: drop-shadow(0 0 6px rgba(255, 79, 163, .8)); }
+:root[data-theme="dark"] .pt-h span { -webkit-text-fill-color: #ffb3d9; border-color: rgba(255, 79, 163, .4); background: rgba(255, 79, 163, .08); }
+/* Carte du solde : anneau rose qui tourne, solde géant qui brille */
+:root[data-theme="dark"] .paper .card:has(.pt-eq) {
+  background: radial-gradient(600px 200px at 50% -40px, rgba(255, 79, 163, .22), transparent 70%) padding-box,
+    linear-gradient(180deg, #1a0c14, #0a0508) padding-box,
+    conic-gradient(from var(--larp-a, 0deg), #ffb3d9, #6b1745, #ff4fa3, #ffe3f1, #6b1745, #ffb3d9) border-box;
+  border: 1.5px solid transparent; animation: larp-spin 6s linear infinite;
+  box-shadow: 0 0 40px rgba(255, 79, 163, .25), 0 20px 50px rgba(0, 0, 0, .55);
+}
+:root[data-theme="dark"] .pt-eq-label { color: #e9a3c8; letter-spacing: .18em; display: flex; align-items: center; gap: 8px; }
+:root[data-theme="dark"] .pt-eq-label::after {
+  content: "💎 VIP"; font-size: 9.5px; font-weight: 800; letter-spacing: .16em; padding: 2px 8px; border-radius: 99px;
+  color: #ffe3f1; border: 1px solid rgba(255, 179, 217, .6); background: linear-gradient(90deg, rgba(255, 79, 163, .35), rgba(184, 35, 110, .25));
+  box-shadow: 0 0 12px rgba(255, 79, 163, .4);
+}
+:root[data-theme="dark"] .pt-eq {
+  font-family: var(--serif); font-size: 42px; letter-spacing: .01em;
+  background: linear-gradient(100deg, #ffe3f1, #ffb3d9 30%, #ff4fa3 50%, #ffb3d9 70%, #ffe3f1); background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: larp-shine 5s linear infinite;
+  filter: drop-shadow(0 0 14px rgba(255, 79, 163, .45));
+}
+:root[data-theme="dark"] .pt-perf { text-shadow: 0 0 12px currentColor; }
+:root[data-theme="dark"] .pt-curve .line { filter: drop-shadow(0 0 6px currentColor); }
+:root[data-theme="dark"] .pt-curve.up .line { color: var(--up); } :root[data-theme="dark"] .pt-curve.down .line { color: var(--down); }
+:root[data-theme="dark"] .pt-curve .area { opacity: .28; }
+:root[data-theme="dark"] .pt-kv dt { color: #e9a3c8; letter-spacing: .12em; }
+:root[data-theme="dark"] .pt-kv dd { font-family: var(--serif); font-size: 17px; }
+/* Choix du capital et boutons : gemmes roses */
+:root[data-theme="dark"] .pt-welcome button { transition: transform .15s ease, box-shadow .2s ease; }
+:root[data-theme="dark"] .pt-welcome button[aria-pressed="true"] {
+  background: linear-gradient(180deg, #ff8cc6, #ff4fa3 55%, #b8236e); color: #2a0418; box-shadow: 0 0 18px rgba(255, 79, 163, .5), inset 0 1px 0 rgba(255, 255, 255, .4);
+}
+@media (hover: hover) { :root[data-theme="dark"] .pt-welcome button:hover { transform: translateY(-1px); box-shadow: 0 0 16px rgba(255, 79, 163, .35); } }
+:root[data-theme="dark"] .paper select { background: #12080e; border-color: rgba(255, 79, 163, .4); color: #fbeaf3; }
+/* Positions et historique : lignes encadrées, survol qui brille */
+:root[data-theme="dark"] .pt-list > li {
+  position: relative; border: 1px solid transparent;
+  background: linear-gradient(180deg, #170c13, #0a0608) padding-box, linear-gradient(120deg, rgba(255, 179, 217, .5), rgba(255, 79, 163, .08) 40%, rgba(255, 79, 163, .08) 60%, rgba(255, 179, 217, .3)) border-box;
+  transition: transform .15s ease, box-shadow .2s ease;
+}
+@media (hover: hover) { :root[data-theme="dark"] .pt-list > li:hover { transform: translateX(3px); box-shadow: -3px 0 0 #ff4fa3, 0 0 22px rgba(255, 79, 163, .2); } }
+:root[data-theme="dark"] .pt-row1 strong { font-family: var(--serif); letter-spacing: .02em; }
+:root[data-theme="dark"] .pt-badge.long { color: #b9ffd9; background: rgba(46, 229, 157, .16); box-shadow: 0 0 10px rgba(46, 229, 157, .35); }
+:root[data-theme="dark"] .pt-badge.short { color: #ffc9d3; background: rgba(255, 77, 109, .16); box-shadow: 0 0 10px rgba(255, 77, 109, .3); }
+:root[data-theme="dark"] .pt-pnl { font-family: var(--serif); font-size: 17px; text-shadow: 0 0 12px currentColor; }
+:root[data-theme="dark"] .pt-reason.r-tp { box-shadow: 0 0 10px rgba(46, 229, 157, .3); }
+:root[data-theme="dark"] .pt-empty { background: linear-gradient(180deg, #170c13, #0a0608); border-color: rgba(255, 79, 163, .25); }
+:root[data-theme="dark"] .pt-empty::before { content: "💸 "; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="dark"] .pt-welcome h2, :root[data-theme="dark"] .pt-h, :root[data-theme="dark"] .pt-eq, :root[data-theme="dark"] .paper .card:has(.pt-eq) { animation: none !important; }
 }
