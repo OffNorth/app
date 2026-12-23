@@ -62,7 +62,7 @@ export function createMcSim({ t, esc }) {
     { firm: 'Topstep', max: 5, def: 'topstepu', n: 5 },
     { firm: 'Lucid Trading', max: 5, def: 'luciddaily1', n: 5 },
     { firm: 'Apex', max: 20, def: 'apexu1', n: 0, warn: true }, // 0 par défaut (mode prudent) : bots / copie de trades peut-être interdits
-    { firm: 'Alpha Futures', max: 3, def: 'alphas', n: 3 },
+    { firm: 'Alpha Futures', max: 3, def: 'alphas', n: 0, warn: true }, // 0 par défaut : bots interdits officiellement
     { firm: 'Bulenox', max: 11, def: 'bulenox1', n: 3 },
     { firm: 'MyFundedFutures', max: 1, def: 'mffuu1', n: 1 },
     { firm: 'FTMO', max: 4, def: 'ftmo', n: 0 }, // 0 par défaut : CFD, 12 stratégies sur 37 sans historique dans la simulation ; 400K max par trader
@@ -111,7 +111,7 @@ export function createMcSim({ t, esc }) {
     const lines = PF_FIRMS.map((f) => {
       const sel = S.pfSel[f.firm], opts = S.pf.accounts.filter((a) => a.firm === f.firm).map((a) => `<option value="${esc(a.id)}"${a.id === sel.id ? ' selected' : ''}>${esc(a.label)}</option>`).join('');
       const r = R.rows.find((x) => x.f === f);
-      return `<tr><td><b>${esc(f.firm)}</b>${f.warn ? ` <span title="${esc(t('mc.apexBots'))}">⚠️ ${esc(t('mc.botsBan'))}</span>` : ''}</td><td><select data-pfacct="${esc(f.firm)}">${opts}</select></td>
+      return `<tr><td><b>${esc(f.firm)}</b>${f.warn ? ` <span title="${esc(t('mc.apexBots', { f: f.firm }))}">⚠️ ${esc(t('mc.botsBan'))}</span>` : ''}</td><td><select data-pfacct="${esc(f.firm)}">${opts}</select></td>
         <td class="r"><input type="number" min="0" max="${f.max}" step="1" value="${sel.n}" data-pfn="${esc(f.firm)}" aria-label="${esc(t('mc.pfN'))}"> <small>/ ${f.max}</small></td>
         <td class="r ${r ? cl(r.med) : ''}">${r ? fmt(r.med) : '—'}</td><td class="r">${r ? fmt(-r.cost) : '—'}</td></tr>`;
     }).join('');
@@ -137,7 +137,7 @@ export function createMcSim({ t, esc }) {
     const head = `<div class="mcs-top"><label class="mcs-sel">${esc(t('mc.acct'))} <select data-mcacct>${opts}</select></label>
       <button type="button" class="mcs-go" data-mcrun>🎲 ${esc(t('mc.run'))}</button></div>`;
     if (!d) return head + `<p class="tm-empty">${esc(t('mc.loading'))}</p>`;
-    const apex = S.list.find((a) => a.id === S.cur)?.firm === 'Apex' ? `<p class="mcs-warn">⚠️ ${esc(t('mc.apexBots'))}</p>` : '';
+    const bf = S.list.find((a) => a.id === S.cur)?.firm, apex = bf === 'Apex' || bf === 'Alpha Futures' ? `<p class="mcs-warn">⚠️ ${esc(t('mc.apexBots', { f: bf }))}</p>` : '';
     const st = d.stats;
     const tiles = [[t('mc.med'), fmt(st.med), cl(st.med)], [t('mc.p10'), fmt(st.p10), cl(st.p10)], [t('mc.p90'), fmt(st.p90), cl(st.p90)], [t('mc.pos'), `${st.pos} %`, ''],
       [t('mc.first'), `${st.firstPass} %`, ''], [t('mc.passDays'), Number.isFinite(st.passDays) ? t('mc.days', { n: st.passDays }) : '—', ''], [t('mc.pays'), String(st.nPay), ''], ...(st.payP != null ? [[t('mc.payP'), `${st.payP} %`, st.payP >= 40 ? 'mcs-up' : st.payP < 25 ? 'mcs-dn' : ''], [t('mc.payDays'), t('mc.days', { n: st.payDays }), '']] : []), [t('mc.bought'), `${st.bought} × ${fmt(d.price)}`, ''], ...(st.actN != null ? [[t('mc.act'), d.act ? `${st.actN} × ${fmt(d.act)}` : t('mc.actNone'), '']] : [])]

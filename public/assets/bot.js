@@ -813,7 +813,7 @@ export function createBot(ctx) {
     </details>`;
   }
   // Firme qui interdit les bots (Apex, data.accounts[].bots = 'banned', bot v6.96) : en vrai, ce compte se trade à la main
-  const botsBan = (a) => (a.bots === 'banned' ? `<span class="tm-ban" title="${esc(t('mc.apexBots'))}">🚫 ${esc(t('mc.botsBan'))}</span>` : '');
+  const botsBan = (a) => (a.bots === 'banned' ? `<span class="tm-ban" title="${esc(t('mc.apexBots', { f: a.firm }))}">🚫 ${esc(t('mc.botsBan'))}</span>` : '');
   function accountHTML(a) {
     const ret = ((a.equity / a.capital) - 1) * 100;
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
