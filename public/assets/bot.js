@@ -1290,7 +1290,7 @@ export function createBot(ctx) {
   function tabsHTML() {
     const refused = st.d?.accounts?.find((a) => a.refused)?.refused;
     const tabs = [['pos', `${t('bot.tmTabPos')} <i>${allOpen().length}</i>`], ['hist', t('bot.tmTabHist')],
-      ['cal', `📅 ${t('bot.tmTabCal')}`], ['strat', t('bot.tmTabStrat')], ['risk', `🛡️ ${t('bx.tabRisk')}`], ['fund', `💼 ${t('bx.tabFund')}`], ['cmp', `📈 ${t('bx.tabCmp')}`], ['alert', `🔔 ${t('bx.tabAlert')}`], ['mc', `🎲 ${t('mc.tab')}`], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
+      ['cal', `📅 ${t('bot.tmTabCal')}`], ['strat', t('bot.tmTabStrat')], ['risk', `🛡️ ${t('bx.tabRisk')}`], ['fund', `💼 ${t('bx.tabFund')}`], ['cmp', `📈 ${t('bx.tabCmp')}`], ['alert', `🔔 ${t('bx.tabAlert')}`], ['mc', `🎲 ${t('mc.tab')}`], ['calls', `📣 ${t('bot.tabCalls')}`], ['paper', t('bot.tmTabPaper')], ...(refused ? [['ai', `${t('bot.tmTabAi')} <i>${refused.n}</i>`]] : [])];
     const tabRow = `<div class="tm-tabs" role="tablist">${tabs.map(([v, txt]) => `<button type="button" role="tab" data-tab2="${v}" aria-selected="${st.tab === v}">${txt}</button>`).join('')}</div>`;
     if (st.tab !== 'hist' && st.tab !== 'cal' && st.tab !== 'pos') return tabRow;
     // puces : tous les comptes, ou un seul
@@ -1365,8 +1365,25 @@ export function createBot(ctx) {
       ${[...r.last].reverse().map((x) => `<tr data-mk="${esc(x.market)}" class="tm-click"><td>${hhmm(x.entryT)}</td><td><b>${esc(code(x.market))}</b></td><td>${esc(x.sid)}</td><td>${side(x.side)}</td>
         <td class="r">${px(x.entry)}</td><td class="r">${x.p}%</td><td class="r ${cls(x.pnl)}">${signed(x.pnl)}${x.state === 'open' ? ' <em>*</em>' : ''}</td></tr>`).join('')}</tbody></table>`;
   }
+  /** Calls postés sur Discord (journal du bot, data.calls) : taux de réussite réel, en R, gagnants ET perdants. */
+  function callsTab() {
+    const list = st.d?.calls;
+    if (!Array.isArray(list)) return `<p class="tm-empty">${esc(t('bot.callsWait'))}</p>`;
+    if (!list.length) return `<p class="tm-empty">${esc(t('bot.callsNone'))}</p>`;
+    const done = list.filter((c) => c.end), open = list.length - done.length;
+    const wins = done.filter((c) => (c.r || 0) > 0).length, sumR = done.reduce((s2, c) => s2 + (c.r || 0), 0);
+    const wr = done.length ? Math.round((wins / done.length) * 100) : 0;
+    const rTxt = (r) => (isNum(r) ? `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2)} R` : ND);
+    const why = (c) => (!c.end ? `<em>${esc(t('bot.callsLive'))}</em>` : c.why === 'tp' ? '✅ TP' : c.why === 'sl' ? '🛑 SL' : `🔔 ${esc(t('bot.callsClosed'))}`);
+    const kv = (k, v) => `<span class="tm-stat-i"><span class="tm-k">${esc(k)}</span> <b>${v}</b></span>`;
+    const head = `<div class="tm-sum bx-calls-h">${kv(t('bot.callsN'), done.length)}${kv(t('bot.callsWr'), `<span class="${wr >= 50 ? 'up' : 'dn'}">${wr} %</span>`)}${kv(t('bot.callsSumR'), `<span class="${cls(sumR)}">${rTxt(sumR)}</span>`)}${kv(t('bot.callsAvgR'), `<span class="${cls(sumR)}">${rTxt(done.length ? sumR / done.length : 0)}</span>`)}${kv(t('bot.callsOpen'), open)}</div>
+      <p class="bx-note">${esc(t('bot.callsNote'))}</p>`;
+    return `${head}<table class="tm-t"><thead><tr><th>${t('bot.date')}</th><th>${t('bot.market')}</th><th>${t('bot.side')}</th><th class="r">${t('bot.entry')}</th><th class="r">SL</th><th class="r">TP</th><th class="r">${t('bot.callsExit')}</th><th>${t('bot.result')}</th><th class="r">R</th></tr></thead><tbody>
+      ${[...list].sort((p2, q) => q.t - p2.t).map((c) => `<tr data-mk="${esc(c.market)}" class="tm-click"><td>${hhmm(c.t)}</td><td><b>${esc(code(c.market))}</b></td><td>${side(c.side)}</td>
+        <td class="r">${px(c.entry)}</td><td class="r">${px(c.sl)}</td><td class="r">${px(c.tp)}</td><td class="r">${c.end ? px(c.exit) : ND}</td><td>${why(c)}</td><td class="r ${cls(c.r || 0)}">${c.end ? rTxt(c.r) : ND}</td></tr>`).join('')}</tbody></table>`;
+  }
   function blotterHTML() {
-    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : st.tab === 'cal' ? monthCalHTML() : st.tab === 'risk' ? bx.riskTab() : st.tab === 'fund' ? bx.fundedTab() : st.tab === 'cmp' ? bx.compareTab() : st.tab === 'alert' ? bx.alertsTab() : st.tab === 'mc' ? mcs.html() : histTable();
+    const body = st.tab === 'pos' ? posTable() : st.tab === 'ai' ? aiTable() : st.tab === 'strat' ? stratTable() : st.tab === 'cal' ? monthCalHTML() : st.tab === 'risk' ? bx.riskTab() : st.tab === 'fund' ? bx.fundedTab() : st.tab === 'cmp' ? bx.compareTab() : st.tab === 'alert' ? bx.alertsTab() : st.tab === 'mc' ? mcs.html() : st.tab === 'calls' ? callsTab() : histTable();
     if (st.tab === 'mc') queueMicrotask(() => mcs.mount(st.el?.querySelector('[data-mcs]')));
     return `${tabsHTML()}<div class="tm-scroll">${body}</div>`;
   }

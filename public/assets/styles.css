@@ -2203,3 +2203,8 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .larp-intro-c i { display: block; width: 160px; height: 2px; margin-top: 6px; background: linear-gradient(90deg, transparent, var(--l-light), transparent); animation: larp-line 1.1s ease-out both; }
 @keyframes larp-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 :root[data-theme="dark"] .tm .tm-flex { color: var(--l-ink); background: linear-gradient(180deg, var(--l-mid), var(--l-main) 55%, var(--l-dark)); border-color: rgba(var(--l-light-rgb), .6); font-weight: 800; box-shadow: 0 0 14px rgba(var(--l-main-rgb), .4); }
+/* Onglet « Calls Discord » du bot */
+.bx-calls-h { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 10px; }
+.bx-calls-h b { font-size: 14px; }
+:root[data-theme="dark"] .bx-calls-h b { font-family: var(--serif); }
+.mcs-warn { margin: 6px 0 8px; padding: 8px 10px; font-size: 12px; line-height: 1.4; border: 1px solid rgba(245, 184, 74, .4); border-left-width: 3px; background: rgba(245, 184, 74, .08); color: var(--warn); }
