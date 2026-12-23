@@ -453,7 +453,7 @@ export function createBot(ctx) {
     }).join('');
     return `<div class="tm-today"><div class="tm-today-h"><b>${esc(t('bot.today'))}</b><span class="${cls(tot)}">${signed(tot)}</span>
       <small>${t('bot.dayTrades', { n: tn, w: tw })}</small><span class="tm-sp"></span>
-      <a class="tm-tv" href="/ia.html" style="text-decoration:none">🧠 IA neuronale</a><button type="button" class="tm-tv" data-bshare>📸 ${esc(t('bot.share'))}</button><button type="button" class="tm-tv" data-btv aria-pressed="${!!st.tv}">📺 ${esc(t('bot.tvMode'))}</button><button type="button" class="tm-tv" data-bnotif aria-pressed="${notifOn()}" title="${esc(t('bot.notifTip'))}">🔔 ${esc(t('bot.notif'))}</button></div>
+      <a class="tm-tv" href="/ia.html" style="text-decoration:none">🧠 IA neuronale</a><button type="button" class="tm-tv" data-bshare>📸 ${esc(t('bot.share'))}</button><button type="button" class="tm-tv tm-flex" data-bflex>💖 ${esc(t('bot.flex'))}</button><button type="button" class="tm-tv" data-btv aria-pressed="${!!st.tv}">📺 ${esc(t('bot.tvMode'))}</button><button type="button" class="tm-tv" data-bnotif aria-pressed="${notifOn()}" title="${esc(t('bot.notifTip'))}">🔔 ${esc(t('bot.notif'))}</button></div>
       ${bx.riskBanner()}<div class="tm-days">${cards}</div>${bx.dayAnalysis()}</div>`;
   }
 
@@ -492,16 +492,79 @@ export function createBot(ctx) {
       g.font = '800 30px Inter, system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = v > 0 ? UPc : v < 0 ? DNc : MUT; g.fillText(plain(v), W - 64, y + 44); g.textAlign = 'left';
     });
     g.font = '500 20px Inter, system-ui, sans-serif'; g.fillStyle = MUT; g.fillText(t('bot.shareFoot'), 60, H - 50);
-    cv.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob); const name = `bot-${dayKey(Date.now() / 1000)}.png`;
-      const d = document.createElement('div'); d.className = 'tm-shot'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
-      d.innerHTML = `<div class="tm-shot-c"><img src="${url}" alt="${esc(t('bot.shareTitle'))}"><div class="tm-shot-a"><button type="button" class="tm-tv" data-x>${esc(t('bot.acctsClose'))}</button>${navigator.canShare?.({ files: [new File([blob], name, { type: 'image/png' })] }) ? `<button type="button" class="tm-tv" data-s>${esc(t('bot.shareBtn'))}</button>` : ''}<a class="tm-tv tm-tv-on" href="${url}" download="${name}">⬇ ${esc(t('bot.download'))}</a></div></div>`;
-      const close = () => { d.remove(); URL.revokeObjectURL(url); };
-      d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-x]')) close(); if (e.target.closest('[data-s]')) navigator.share({ files: [new File([blob], name, { type: 'image/png' })] }).catch(() => {}); });
-      d.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-      document.body.appendChild(d); d.querySelector('[data-x]').focus();
-    }, 'image/png');
+    cv.toBlob((blob) => showShot(blob, `bot-${dayKey(Date.now() / 1000)}.png`), 'image/png');
+  }
+  /** Aperçu d'une image du bot : fermer, partager (si l'appareil sait), télécharger. */
+  function showShot(blob, name) {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const d = document.createElement('div'); d.className = 'tm-shot'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+    d.innerHTML = `<div class="tm-shot-c"><img src="${url}" alt="${esc(t('bot.shareTitle'))}"><div class="tm-shot-a"><button type="button" class="tm-tv" data-x>${esc(t('bot.acctsClose'))}</button>${navigator.canShare?.({ files: [new File([blob], name, { type: 'image/png' })] }) ? `<button type="button" class="tm-tv" data-s>${esc(t('bot.shareBtn'))}</button>` : ''}<a class="tm-tv tm-tv-on" href="${url}" download="${name}">⬇ ${esc(t('bot.download'))}</a></div></div>`;
+    const close = () => { d.remove(); URL.revokeObjectURL(url); };
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-x]')) close(); if (e.target.closest('[data-s]')) navigator.share({ files: [new File([blob], name, { type: 'image/png' })] }).catch(() => {}); });
+    d.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    document.body.appendChild(d); d.querySelector('[data-x]').focus();
+  }
+
+  /* ---------- « Flex card » : story verticale 1080×1920 aux couleurs du thème larp (comptes simulés, mention gardée) ---------- */
+  async function flexCard() {
+    await needArchive();
+    const accts = st.d?.accounts || [];
+    if (!accts.length) return;
+    const css = getComputedStyle(document.documentElement);
+    const v = (k, d) => (css.getPropertyValue(k).trim() || d);
+    const MAIN = v('--l-main', '#ff4fa3'), LIGHT = v('--l-light', '#ffb3d9'), PALE = v('--l-pale', '#ffe3f1'), DARK = v('--l-dark', '#b8236e'), RGB = v('--l-main-rgb', '255, 79, 163');
+    const UPc = '#2ee59d', DNc = '#ff4d6d', MUT = '#b8a6b2', HI = '#fff4fa';
+    const W = 1080, H = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const SERIF = 'Didot, "Bodoni 72", "Playfair Display", Georgia, serif', SANS = 'Inter, system-ui, sans-serif';
+    const plain = (x) => (Math.round(x) === 0 ? '$0' : `${x > 0 ? '+' : '−'}$${Math.abs(Math.round(x)).toLocaleString('en-US')}`);
+    let tot = 0, tn = 0, tw = 0, best = null;
+    const rows = accts.map((a) => {
+      const tr = todayOf(a); const x = tr.reduce((s, y) => s + (y.pnl || 0), 0) + (a.unrealized || 0);
+      tot += x; tn += tr.length; tw += tr.filter((y) => y.pnl > 0).length;
+      for (const y of tr) if (!best || (y.pnl || 0) > (best.x.pnl || 0)) best = { x: y, a };
+      return { a, v: x };
+    }).sort((p, q) => q.v - p.v);
+    // fond : noir profond, halos de la couleur du thème, quadrillage léger, paillettes
+    g.fillStyle = '#07030a'; g.fillRect(0, 0, W, H);
+    const halo = (x, y, r, a) => { const h = g.createRadialGradient(x, y, 0, x, y, r); h.addColorStop(0, `rgba(${RGB},${a})`); h.addColorStop(1, `rgba(${RGB},0)`); g.fillStyle = h; g.fillRect(0, 0, W, H); };
+    halo(W * 0.85, 120, 900, 0.35); halo(W * 0.1, H * 0.95, 800, 0.22); halo(W / 2, 760, 520, 0.18);
+    g.strokeStyle = `rgba(${RGB},.06)`; g.lineWidth = 1; for (let y = 0; y < H; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    for (let i = 0; i < 140; i++) { const x = Math.random() * W, y = Math.random() * H, r = Math.random() * 2.6 + 0.4; g.fillStyle = `rgba(${RGB},${(Math.random() * 0.6 + 0.15).toFixed(2)})`; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+    const star = (x, y, s) => { g.save(); g.translate(x, y); g.fillStyle = PALE; g.shadowColor = MAIN; g.shadowBlur = 24; g.beginPath(); for (let k = 0; k < 8; k++) { const r = k % 2 ? s * 0.18 : s; const an = (k * Math.PI) / 4; g.lineTo(Math.cos(an) * r, Math.sin(an) * r); } g.closePath(); g.fill(); g.restore(); };
+    star(160, 300, 26); star(930, 520, 18); star(880, 1260, 22); star(140, 1500, 16);
+    // cadre fin à la couleur du thème
+    const fr = g.createLinearGradient(0, 0, W, H); fr.addColorStop(0, LIGHT); fr.addColorStop(0.5, DARK); fr.addColorStop(1, LIGHT);
+    g.strokeStyle = fr; g.lineWidth = 4; g.strokeRect(40, 40, W - 80, H - 80);
+    g.textAlign = 'center';
+    const goldText = (txt, y, font, glow = 30) => { g.font = font; const m = g.measureText(txt).width; const lg = g.createLinearGradient(W / 2 - m / 2, 0, W / 2 + m / 2, 0); lg.addColorStop(0, DARK); lg.addColorStop(0.35, LIGHT); lg.addColorStop(0.55, MAIN); lg.addColorStop(0.75, PALE); lg.addColorStop(1, DARK); g.fillStyle = lg; g.shadowColor = `rgba(${RGB},.7)`; g.shadowBlur = glow; g.fillText(txt, W / 2, y); g.shadowBlur = 0; };
+    goldText('MARKETS', 210, `700 92px ${SERIF}`);
+    g.font = `800 26px ${SANS}`; g.fillStyle = PALE; g.fillText('P R I V A T E   D E S K', W / 2, 262);
+    g.font = `500 32px ${SANS}`; g.fillStyle = MUT; g.fillText(ctx.day(Date.now()), W / 2, 360);
+    g.font = `700 34px ${SANS}`; g.fillStyle = LIGHT; g.fillText(t('bot.today').toUpperCase(), W / 2, 560);
+    g.font = `800 190px ${SERIF}`; g.fillStyle = tot >= 0 ? UPc : DNc; g.shadowColor = tot >= 0 ? 'rgba(46,229,157,.7)' : 'rgba(255,77,109,.6)'; g.shadowBlur = 60; g.fillText(plain(tot), W / 2, 760); g.shadowBlur = 0;
+    g.font = `600 36px ${SANS}`; g.fillStyle = HI; g.fillText(t('bot.dayTrades', { n: tn, w: tw }), W / 2, 840);
+    // meilleur trade
+    if (best && (best.x.pnl || 0) > 0) {
+      g.fillStyle = `rgba(${RGB},.12)`; g.strokeStyle = `rgba(${RGB},.55)`; g.lineWidth = 2;
+      g.beginPath(); g.roundRect(120, 920, W - 240, 190, 28); g.fill(); g.stroke();
+      g.font = `700 28px ${SANS}`; g.fillStyle = LIGHT; g.fillText(`👑  ${t('bot.flexBest').toUpperCase()}`, W / 2, 980);
+      g.font = `700 44px ${SERIF}`; g.fillStyle = HI; g.fillText(`${code(best.x.market)} · ${best.x.side === 'short' ? 'SHORT' : 'LONG'}`, W / 2, 1040);
+      g.font = `800 48px ${SERIF}`; g.fillStyle = UPc; g.fillText(plain(best.x.pnl), W / 2, 1094);
+    }
+    // meilleurs comptes
+    g.font = `700 28px ${SANS}`; g.fillStyle = LIGHT; g.fillText(`✦  ${t('bot.flexTop').toUpperCase()}  ✦`, W / 2, 1220);
+    const moved = rows.filter((r) => Math.round(r.v) !== 0);
+    (moved.length ? moved : rows).slice(0, 4).forEach((r, i) => {
+      const y = 1270 + i * 100;
+      g.fillStyle = i % 2 ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,.06)'; g.beginPath(); g.roundRect(120, y, W - 240, 84, 18); g.fill();
+      g.textAlign = 'left'; g.font = `700 32px ${SANS}`; g.fillStyle = HI; g.fillText(`${r.a.firm}${tagOf(r.a) ? ` · ${tagOf(r.a)}` : ''}`.slice(0, 30), 150, y + 54);
+      g.textAlign = 'right'; g.font = `800 38px ${SERIF}`; g.fillStyle = r.v > 0 ? UPc : r.v < 0 ? DNc : MUT; g.fillText(plain(r.v), W - 150, y + 56);
+    });
+    g.textAlign = 'center';
+    g.font = `600 28px ${SANS}`; g.fillStyle = MUT; g.fillText(t('bot.flexFoot'), W / 2, H - 110);
+    cv.toBlob((blob) => showShot(blob, `flex-${dayKey(Date.now() / 1000)}.png`), 'image/png');
   }
 
   /* ---------- Mode TV : plein écran, défile tout seul entre les marchés où le bot travaille ---------- */
@@ -549,7 +612,9 @@ export function createBot(ctx) {
   async function notifyNew(events, d) {
     // alertes de trades (stop touché, objectif pris) : choisies dans l'onglet Alertes, comptes et mode nuit compris
     try {
-      for (const n of bx.newTrades(d)) {
+      const nt = bx.newTrades(d);
+      if (nt.some((n) => n.kind === 'tp' && n.x.pnl > 0)) window.marchesLarp?.celebrate('tp');
+      for (const n of nt) {
         if (!notifOn() || !bx.allow(n.kind, n.a.id)) continue;
         const reg0 = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
         const title = t(n.kind === 'stop' ? 'bx.ntStop' : 'bx.ntTp', { a: acctName(n.a), s: n.x.sid, m: code(n.x.market), v: signed(n.x.pnl) });
@@ -561,6 +626,8 @@ export function createBot(ctx) {
     const seen = Number(lsGet(SEEN_KEY) || 0);
     const fresh = events.filter((e) => e.t > seen && Date.now() / 1000 - e.t < 6 * 3600 && bx.allow(e.kind, e.acct)).slice(-3);
     lsSet(SEEN_KEY, String(Math.max(seen, ...events.map((e) => e.t))));
+    const big = events.filter((e) => e.t > seen && seen && Date.now() / 1000 - e.t < 6 * 3600 && ['passed', 'funded', 'payout'].includes(e.kind));
+    if (big.length) window.marchesLarp?.celebrate(big.some((e) => e.kind === 'payout') ? 'payout' : 'pass');
     if (!notifOn() || !fresh.length) return;
     const reg = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
     for (const e of fresh) {
@@ -1479,6 +1546,7 @@ export function createBot(ctx) {
       const hg = e.target.closest('[data-hgrp]');
       if (hg) { e.stopPropagation(); st.open2 ??= new Set(); if (st.open2.has(hg.dataset.hgrp)) st.open2.delete(hg.dataset.hgrp); else st.open2.add(hg.dataset.hgrp); el.querySelector('#bot-blot').innerHTML = blotterHTML(); return; }
       if (e.target.closest('[data-bshare]')) { shareImage(); return; }
+      if (e.target.closest('[data-bflex]')) { flexCard(); return; }
       if (e.target.closest('[data-bnotif]')) { toggleNotif(); return; }
       if (e.target.closest('[data-btv]')) { toggleTV(); return; }
       const bz = e.target.closest('[data-bz]');

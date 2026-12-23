@@ -36,5 +36,7 @@
   apply();
   // Taille du texte choisie dans l'app (zoom de l'interface), appliquée avant l'affichage.
   try { var z = JSON.parse(localStorage.getItem('marches:textScale')); if ([0.9, 1.15, 1.3].indexOf(z) >= 0) document.documentElement.style.zoom = String(z); } catch (e) { /* défaut */ }
+  // Couleur du thème larp (rose par défaut, or ou violet), choisie avec le bouton 💎 (assets/larp.js)
+  try { var lc = JSON.parse(localStorage.getItem('marches:larp')); if (lc === 'gold' || lc === 'violet') document.documentElement.dataset.larp = lc; } catch (e) { /* défaut */ }
   window.marchesTheme = { modes: MODES, pref: function () { return pref; }, resolved: resolved, set: set };
 })();
