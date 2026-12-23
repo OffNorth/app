@@ -2208,3 +2208,4 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .bx-calls-h b { font-size: 14px; }
 :root[data-theme="dark"] .bx-calls-h b { font-family: var(--serif); }
 .mcs-warn { margin: 6px 0 8px; padding: 8px 10px; font-size: 12px; line-height: 1.4; border: 1px solid rgba(245, 184, 74, .4); border-left-width: 3px; background: rgba(245, 184, 74, .08); color: var(--warn); }
+.tm-ban { margin-left: 6px; padding: 1px 6px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #ffb4b4; border: 1px solid rgba(255, 90, 90, .45); background: rgba(255, 60, 60, .1); white-space: nowrap; }

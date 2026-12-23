@@ -812,6 +812,8 @@ export function createBot(ctx) {
       <button type="button" class="tm-atr-all" data-accthist="${esc(a.id)}">${esc(t('bot.atAll'))}</button>
     </details>`;
   }
+  // Firme qui interdit les bots (Apex, data.accounts[].bots = 'banned', bot v6.96) : en vrai, ce compte se trade à la main
+  const botsBan = (a) => (a.bots === 'banned' ? `<span class="tm-ban" title="${esc(t('mc.apexBots'))}">🚫 ${esc(t('mc.botsBan'))}</span>` : '');
   function accountHTML(a) {
     const ret = ((a.equity / a.capital) - 1) * 100;
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
@@ -834,7 +836,7 @@ export function createBot(ctx) {
     </section>`;
     }
     return `<section class="tm-acct">
-      <div class="tm-ph">${firm(a)}<span class="tm-ph-t">${esc(a.label)}</span><span class="tm-ph-m">${phase}</span></div>
+      <div class="tm-ph">${firm(a)}<span class="tm-ph-t">${esc(a.label)}</span>${botsBan(a)}<span class="tm-ph-m">${phase}</span></div>
       <div class="tm-eq"><b>${money(a.equity)}</b><span class="${cls(ret * 100)}">${ctx.pct(ret)}</span></div>
       <div class="tm-kvs">
         ${row(t('bot.tmBal'), money(a.balance))}
