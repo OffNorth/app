@@ -2246,3 +2246,8 @@ body::before { animation: none; }
 @keyframes larp-sweep { 0% { transform: translateX(0) skewX(-18deg); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateX(422%) skewX(-18deg); opacity: 0; } }
 .lm-live { animation: livebeat 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { :root[data-theme="dark"] .livemap { animation: none; } }
+/* Graphique du bot en plein écran (v183) : plus de liste des positions ni de titre au-dessus, seulement les boutons sur une ligne (qui défile), sortie en premier */
+:is(.tm-main:fullscreen, .tm-main.tm-max) :is(.tm-cb-s, .tm-cb-n, .tm-cb-p, .tm-cb-pos, .tm-cb .tm-sp) { display: none; }
+:is(.tm-main:fullscreen, .tm-main.tm-max) .tm-cb { flex-wrap: nowrap; overflow-x: auto; flex: none; padding: 4px 0; scrollbar-width: none; }
+:is(.tm-main:fullscreen, .tm-main.tm-max) .tm-cb > * { flex: none; }
+:is(.tm-main:fullscreen, .tm-main.tm-max) .tm-cb .tm-fs { order: -1; position: sticky; left: 0; z-index: 2; background: var(--tm-bg0); }
