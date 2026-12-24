@@ -9,13 +9,17 @@ export const TIMEFRAMES = ['5m', '15m', '1h', '4h', '1d'];
 const TF_SEC = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 const C = { up: '#22c55e', down: '#f05252', entry: '#7cc4ff', liq: '#f5b84a', order: '#b0b8c4', tap: '#e8eef4' };
 const C_LIGHT = { ...C, entry: '#0a66c2', liq: '#a15c07', order: '#566372', tap: '#101820' };
+// Thème noir et gris : bougies claires (hausse) et gris foncé (baisse) ; objectif et stop gardent le vert et le rouge
+const isNoir = () => document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.larp === 'noir';
+const candles = () => { const [u, d] = isNoir() ? ['#e6e6e8', '#66666b'] : [C.up, C.down]; return { upColor: u, downColor: d, wickUpColor: u, wickDownColor: d }; };
+const volCol = (up) => (isNoir() ? (up ? 'rgba(230,230,232,.28)' : 'rgba(110,110,115,.35)') : up ? 'rgba(34,197,94,.35)' : 'rgba(240,82,82,.35)');
 const lines = () => (document.documentElement.dataset.theme === 'light' ? C_LIGHT : C);
 export const INDICATORS = ['ma20', 'ma50', 'vol', 'rsi', 'macd', 'ev']; // ev : repères des dividendes et résultats (actions)
 /** Couleurs du graphique selon le thème (variables CSS de la page). */
 function themeOpts() {
   const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const light = document.documentElement.dataset.theme === 'light';
-  const grid = light ? '#e6ebf1' : '#1b2430';
+  const grid = light ? '#e6ebf1' : isNoir() ? '#1c1c1e' : '#1b2430';
   return {
     layout: { background: { type: 'solid', color: v('--surface') || '#121921' }, textColor: v('--muted') || '#8d9aab' },
     grid: { vertLines: { color: grid }, horzLines: { color: grid } },
@@ -152,7 +156,7 @@ export function createTradeChart(ctx) {
       localization: { locale: ctx.locale(), priceFormatter: (p) => ctx.num(p, prec) },
     });
     const series = chart.addSeries(LWC.CandlestickSeries, {
-      upColor: C.up, downColor: C.down, borderVisible: false, wickUpColor: C.up, wickDownColor: C.down,
+      ...candles(), borderVisible: false,
       priceFormat: { type: 'price', precision: prec, minMove: 10 ** -prec },
     });
     const bars = data.candles.map(([ts, o, h, l, c, v]) => ({ time: local(ts), open: o, high: h, low: l, close: c, volume: v ?? null }));
@@ -270,7 +274,7 @@ export function createTradeChart(ctx) {
     const { ind, bars } = cur;
     if (ind.ma20) ind.ma20.setData(sma(bars, 20));
     if (ind.ma50) ind.ma50.setData(sma(bars, 50));
-    if (ind.vol) ind.vol.setData(bars.filter((b) => b.volume != null).map((b) => ({ time: b.time, value: b.volume, color: b.close >= b.open ? 'rgba(34,197,94,.35)' : 'rgba(240,82,82,.35)' })));
+    if (ind.vol) ind.vol.setData(bars.filter((b) => b.volume != null).map((b) => ({ time: b.time, value: b.volume, color: volCol(b.close >= b.open) })));
     if (ind.rsi) ind.rsi.setData(rsi(bars));
     if (ind.macd) { const m = macd(bars); ind.macd.setData(m.line); ind.signal.setData(m.signal); ind.hist.setData(m.hist); }
   }
@@ -476,7 +480,7 @@ export function createTradeChart(ctx) {
     mount,
     unmount,
     onData,
-    theme: () => { if (cur?.chart) { cur.chart.applyOptions(themeOpts()); drawLines(); } },
+    theme: () => { if (cur?.chart) { cur.chart.applyOptions(themeOpts()); cur.series?.applyOptions(candles()); cur.ind?.vol?.setData((cur.bars || []).filter((b) => b.volume != null).map((b) => ({ time: b.time, value: b.volume, color: volCol(b.close >= b.open) }))); drawLines(); } },
     refresh: () => { applyLive(); drawLines(); },
   };
 }

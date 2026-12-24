@@ -1,5 +1,5 @@
 // Thème « LARP » (thème sombre seulement) : paillettes qui flottent en fond, étincelles sur la marque, reflet qui balaie
-// les cartes, écran d'intro « Private desk », choix de la couleur (rose, or, violet), confettis et son « cha-ching »
+// les cartes, écran d'intro « Private desk », choix de la couleur (noir, rose, or, violet), confettis et son « cha-ching »
 // quand le bot prend un objectif, réussit une évaluation ou touche un retrait (comptes simulés).
 // Purement décoratif : rien n'est envoyé ; seuls la couleur et le son choisis sont gardés sur l'appareil.
 // Animations coupées si l'appareil demande moins d'animations (prefers-reduced-motion) ou si l'onglet est caché.
@@ -9,12 +9,12 @@
   var dark = function () { return root.dataset.theme === 'dark'; };
   var get = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   var put = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } };
-  var COLORS = ['rose', 'gold', 'violet'];
-  var NAMES = { fr: { rose: 'Rose', gold: 'Or', violet: 'Violet', color: 'Couleur', sound: 'Son des gains', on: 'activé', off: 'coupé', title: 'Style larp' },
-    en: { rose: 'Pink', gold: 'Gold', violet: 'Violet', color: 'Colour', sound: 'Win sound', on: 'on', off: 'off', title: 'Larp style' },
-    zh: { rose: '粉色', gold: '金色', violet: '紫色', color: '颜色', sound: '盈利音效', on: '开', off: '关', title: '风格' } };
+  var COLORS = ['noir', 'rose', 'gold', 'violet'];
+  var NAMES = { fr: { noir: 'Noir', rose: 'Rose', gold: 'Or', violet: 'Violet', color: 'Couleur', sound: 'Son des gains', on: 'activé', off: 'coupé', title: 'Style larp' },
+    en: { noir: 'Black', rose: 'Pink', gold: 'Gold', violet: 'Violet', color: 'Colour', sound: 'Win sound', on: 'on', off: 'off', title: 'Larp style' },
+    zh: { noir: '黑色', rose: '粉色', gold: '金色', violet: '紫色', color: '颜色', sound: '盈利音效', on: '开', off: '关', title: '风格' } };
   var L = function () { var l = (root.lang || 'fr').slice(0, 2); return NAMES[l] || NAMES.fr; };
-  var rgb = '255,79,163';
+  var rgb = '166,166,171';
   function readRgb() { var v = getComputedStyle(root).getPropertyValue('--l-main-rgb').trim(); if (v) rgb = v.replace(/\s+/g, ''); }
 
   // ---- Paillettes (canvas plein écran, derrière le contenu) ----
@@ -24,11 +24,11 @@
   var ctx = cv.getContext('2d');
   var W = 0, H = 0, dpr = 1, parts = [], raf = 0;
   function size() {
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = Math.min(1.5, window.devicePixelRatio || 1);
     W = window.innerWidth; H = window.innerHeight;
     cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var n = Math.round(Math.min(90, (W * H) / 16000));
+    var n = Math.round(Math.min(50, (W * H) / 16000));
     parts = [];
     for (var i = 0; i < n; i++) parts.push(spawn(true));
   }
@@ -39,23 +39,30 @@
       a: 0.15 + Math.random() * 0.55, tw: Math.random() * Math.PI * 2, ts: 0.01 + Math.random() * 0.03,
     };
   }
-  function frame() {
+  // Un seul grain dessiné d'avance puis recopié ; 20 images/s suffisent, en pause pendant le défilement
+  var grain = null, grainRgb = '', last = 0, scrolled = 0;
+  function makeGrain() {
+    grain = document.createElement('canvas'); grain.width = grain.height = 32; grainRgb = rgb;
+    var c = grain.getContext('2d'), g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(' + rgb + ',.5)'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
+    c.fillStyle = g; c.fillRect(0, 0, 32, 32);
+  }
+  function frame(now) {
     raf = 0;
     if (!dark() || document.hidden) return;
+    raf = requestAnimationFrame(frame);
+    if (now - last < 49 || now - scrolled < 160) return;
+    var k = Math.min(6, (now - last) / 16.7); last = now;
+    if (!grain || grainRgb !== rgb) makeGrain();
     ctx.clearRect(0, 0, W, H);
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i];
-      p.y -= p.vy; p.x += p.vx; p.tw += p.ts;
+      p.y -= p.vy * k; p.x += p.vx * k; p.tw += p.ts * k;
       if (p.y < -10) parts[i] = p = spawn(false);
-      var a = p.a * (0.55 + 0.45 * Math.sin(p.tw));
-      var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 4);
-      g.addColorStop(0, 'rgba(255,240,248,' + a + ')');
-      g.addColorStop(0.4, 'rgba(' + rgb + ',' + a * 0.5 + ')');
-      g.addColorStop(1, 'rgba(' + rgb + ',0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 4, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = p.a * (0.55 + 0.45 * Math.sin(p.tw));
+      ctx.drawImage(grain, p.x - p.r * 4, p.y - p.r * 4, p.r * 8, p.r * 8);
     }
-    raf = requestAnimationFrame(frame);
+    ctx.globalAlpha = 1;
   }
   function kick() { readRgb(); if (!raf && dark() && !document.hidden && !reduce) raf = requestAnimationFrame(frame); if (!dark()) ctx.clearRect(0, 0, W, H); }
 
@@ -98,12 +105,13 @@
   // ---- Choix de la couleur et du son (bouton 💎 dans l'en-tête) ----
   function setColor(c) {
     if (c === 'rose') delete root.dataset.larp; else root.dataset.larp = c;
-    put('marches:larp', c); readRgb();
+    put('marches:color', c); readRgb();
+    window.dispatchEvent(new CustomEvent('marches-theme', { detail: { color: c } })); // graphiques et globe recolorés
   }
   function soundOn() { return get('marches:larpSound', true) !== false; }
   function menu(btn) {
     var old = document.querySelector('.larp-menu'); if (old) { old.remove(); return; }
-    var n = L(), cur = get('marches:larp', 'rose');
+    var n = L(), cur = get('marches:color', 'noir');
     var m = document.createElement('div');
     m.className = 'larp-menu'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', n.title);
     m.innerHTML = '<p>' + n.color + '</p><div class="larp-sw">' + COLORS.map(function (c) {
@@ -202,9 +210,10 @@
     document.body.prepend(cv);
     size(); kick(); intro(); addButton();
     window.addEventListener('resize', function () { size(); kick(); });
+    window.addEventListener('scroll', function () { scrolled = performance.now(); }, { passive: true });
     document.addEventListener('visibilitychange', kick);
     window.addEventListener('marches-theme', kick);
-    if (!reduce) { setInterval(sparkle, 900); setInterval(sweep, 4200); }
+    if (!reduce) { setInterval(sparkle, 2500); setInterval(sweep, 6000); }
   }
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();

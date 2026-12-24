@@ -13,7 +13,7 @@ import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 import { createLiveMap } from './livemap.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 178; // à garder égal à VERSION ('v109') dans /sw.js
+const APP_BUILD = 179; // à garder égal à VERSION ('v109') dans /sw.js
 const APP_VERSION = `6.0 · build ${APP_BUILD} (16/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];
@@ -851,6 +851,11 @@ function tvWidgetURL(tvSymbol, interval = '60', opts = {}) {
     toolbarbg: light ? 'eef1f4' : (opts.dark ? '0d1116' : '07090c'), hidesidetoolbar: opts.side ? '0' : '1', symboledit: '0', saveimage: '0', withdateranges: '1',
     hideideas: '1', studies: '[]',
   });
+  // Thème noir et gris : fond noir, bougies claires (hausse) et gris foncé (baisse)
+  if (!light && document.documentElement.dataset.larp === 'noir') p.set('overrides', JSON.stringify({
+    'paneProperties.backgroundType': 'solid', 'paneProperties.background': '#0c0c0d', 'paneProperties.vertGridProperties.color': '#19191b', 'paneProperties.horzGridProperties.color': '#19191b',
+    ...Object.fromEntries(['', 'border', 'wick'].flatMap((k) => [[`mainSeriesProperties.candleStyle.${k ? `${k}UpColor` : 'upColor'}`, '#e6e6e8'], [`mainSeriesProperties.candleStyle.${k ? `${k}DownColor` : 'downColor'}`, '#66666b']])),
+  }));
   return `https://s.tradingview.com/widgetembed/?${p}`;
 }
 

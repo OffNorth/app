@@ -17,7 +17,13 @@ function loadLibs() {
     const borders = window.topojson.mesh(topo, topo.objects.countries, (a, b) => a !== b);
     const d3 = window.d3;
     const names = countries.map((f) => ({ name: f.properties?.name || '', c: d3.geoCentroid(f), area: d3.geoArea(f) })).filter((n) => n.name).sort((a, b) => b.area - a.area);
-    return { d3, countries, borders, names };
+    // Calotte qui contient chaque pays (centre + rayon) : les pays de la face cachée ne sont pas projetés
+    const caps = new Map(countries.map((f) => {
+      const c = d3.geoCentroid(f); let r = 0;
+      const walk = (a) => { if (typeof a[0] === 'number') r = Math.max(r, d3.geoDistance(c, a)); else a.forEach(walk); };
+      walk(f.geometry.coordinates); return [f, { c, r }];
+    }));
+    return { d3, countries, borders, names, caps };
   })();
   return libs;
 }
@@ -41,13 +47,18 @@ export function createGlobe(box, h) {
   cv = document.createElement('canvas');
   cv.className = 'lm-canvas';
   cv.setAttribute('role', 'img');
-  box.appendChild(cv);
+  const base = document.createElement('canvas'); base.className = 'lm-canvas lm-base'; base.setAttribute('aria-hidden', 'true');
+  box.append(base, cv);
   ctx = cv.getContext('2d');
+  // Fond du globe (halo, océan, terres, nuit) dans un canvas à part : redessiné seulement si la vue change (ou toutes les 2 s)
+  const main = ctx, bctx = base.getContext('2d');
+  let baseKey = '', lastDraw = 0, lastScroll = 0;
 
   function readColors() {
-    const el = box;
+    const el = box; baseKey = '';
     colors = { accent: css(el, '--accent', '#b197fc'), up: css(el, '--up', '#2ebd85'), down: css(el, '--down', '#f6465d'), muted: css(el, '--muted', '#7b8795'),
       border: css(el, '--border', '#1c232b'), bg: css(el, '--bg', '#07090c'), hi: css(el, '--hi', '#eef2f6'), cyan: css(el, '--cyan', '#5ee0ff'),
+      rgb: css(el, '--l-main-rgb', '177,151,252').replace(/\s+/g, ''), noir: document.documentElement.dataset.larp === 'noir',
       light: document.documentElement.dataset.theme === 'light' };
     // Motif de points pour les terres (style de la carte plate)
     const p = document.createElement('canvas'); p.width = p.height = Math.round(4 * dpr);
@@ -57,6 +68,7 @@ export function createGlobe(box, h) {
     landPat?.setTransform?.(new DOMMatrix().scale(1 / dpr)); // motif en pixels d'écran, pas agrandi par la densité
   }
 
+  const bdpr = () => Math.min(1.5, dpr); // fond un peu moins dense que les textes et les arcs
   function resize() {
     const r = box.getBoundingClientRect();
     dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -65,18 +77,15 @@ export function createGlobe(box, h) {
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     R = Math.min(W, H) / 2 * 0.86;
     if (proj) proj.scale(R * z).translate([W / 2, H / 2]);
+    base.style.height = cv.style.height; const bd = bdpr(); base.width = Math.round(W * bd); base.height = Math.round(H * bd); baseKey = '';
     readColors();
   }
 
   const visibleAt = (lon, lat) => L.d3.geoDistance([lon, lat], [-rot[0], -rot[1]]) < Math.PI / 2 - 0.02;
 
-  function draw(now) {
-    if (!L || !proj) return;
-    const { d3 } = L;
-    const st = h.state();
-    proj.rotate([rot[0], rot[1], 0]).scale(R * z);
-    const RZ = R * z;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  function paintBase(now, st) {
+    const { d3 } = L, RZ = R * z, view = [-rot[0], -rot[1]], bd = bdpr();
+    ctx.setTransform(bd, 0, 0, bd, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const cx = W / 2, cy = H / 2;
     // Halo de l'atmosphère
@@ -88,25 +97,45 @@ export function createGlobe(box, h) {
     const sp = proj([s.lon, s.decDeg]);
     const lit = sp && visibleAt(s.lon, s.decDeg) ? sp : [cx - RZ * 0.35, cy - RZ * 0.4];
     const sea = ctx.createRadialGradient(lit[0], lit[1], RZ * 0.05, cx, cy, RZ * 1.05);
-    if (colors.light) { sea.addColorStop(0, '#f7f9ff'); sea.addColorStop(1, '#d6deea'); } else { sea.addColorStop(0, '#1a2134'); sea.addColorStop(0.6, '#0d121c'); sea.addColorStop(1, '#06080c'); }
-    ctx.fillStyle = sea; ctx.beginPath(); path({ type: 'Sphere' }); ctx.fill();
+    if (colors.light) { sea.addColorStop(0, '#f7f9ff'); sea.addColorStop(1, '#d6deea'); } else if (colors.noir) { sea.addColorStop(0, '#262628'); sea.addColorStop(0.6, '#121213'); sea.addColorStop(1, '#070708'); } else { sea.addColorStop(0, '#1a2134'); sea.addColorStop(0.6, '#0d121c'); sea.addColorStop(1, '#06080c'); }
+    ctx.fillStyle = sea; ctx.beginPath(); ctx.arc(cx, cy, RZ, 0, Math.PI * 2); ctx.fill();
     // Grille
-    ctx.beginPath(); path(grat); ctx.strokeStyle = colors.light ? 'rgba(60,72,88,.12)' : 'rgba(177,151,252,.10)'; ctx.lineWidth = 0.6; ctx.stroke();
+    ctx.beginPath(); path(grat); ctx.strokeStyle = colors.light ? 'rgba(60,72,88,.12)' : `rgba(${colors.rgb},.10)`; ctx.lineWidth = 0.6; ctx.stroke();
     // Terres (points) puis pays coloriés selon la variation du jour
-    ctx.beginPath(); for (const f of L.countries) path(f);
-    ctx.fillStyle = colors.light ? 'rgba(230,234,240,.9)' : 'rgba(20,26,36,.95)'; ctx.fill();
+    ctx.beginPath(); const near = L.countries.filter((f) => { const c = L.caps.get(f); return d3.geoDistance(c.c, view) < Math.PI / 2 + c.r; }); // pays de la face visible
+    for (const f of near) path(f);
+    ctx.fillStyle = colors.light ? 'rgba(230,234,240,.9)' : colors.noir ? 'rgba(28,28,30,.95)' : 'rgba(20,26,36,.95)'; ctx.fill();
     ctx.fillStyle = landPat; ctx.fill();
-    for (const f of L.countries) {
+    for (const f of near) {
       const id = h.mapIndex[Number(f.id)]; if (!id) continue;
       const x = st.items.find((y) => y.id === id); if (!x || x.outdated || !Number.isFinite(x.changePct)) continue;
       ctx.beginPath(); path(f); ctx.globalAlpha = colors.light ? 0.4 : 0.5; ctx.fillStyle = h.heat(x.changePct, 2.5); ctx.fill(); ctx.globalAlpha = 1;
     }
-    ctx.beginPath(); path(L.borders); ctx.strokeStyle = colors.light ? 'rgba(60,72,88,.25)' : 'rgba(177,151,252,.18)'; ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.beginPath(); path(L.borders); ctx.strokeStyle = colors.light ? 'rgba(60,72,88,.25)' : `rgba(${colors.rgb},.18)`; ctx.lineWidth = 0.5; ctx.stroke();
     // Nuit : demi-sphère opposée au soleil, avec crépuscule
     const anti = [s.lon + 180, -s.decDeg];
     for (const [r, a] of [[90, colors.light ? 0.12 : 0.42], [84, colors.light ? 0.06 : 0.18]]) {
       ctx.beginPath(); path(d3.geoCircle().center(anti).radius(r)()); ctx.fillStyle = `rgba(0,0,8,${a})`; ctx.fill();
     }
+    // Reflet sur le bord
+    const rim = ctx.createRadialGradient(cx, cy, RZ * 0.75, cx, cy, RZ);
+    rim.addColorStop(0, 'transparent'); rim.addColorStop(1, colors.light ? 'rgba(110,69,201,.12)' : `rgba(${colors.rgb},.16)`);
+    ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(cx, cy, RZ, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function draw(now) {
+    if (!L || !proj) return;
+    const { d3 } = L;
+    const st = h.state();
+    proj.rotate([rot[0], rot[1], 0]).scale(R * z);
+    const cx = W / 2, cy = H / 2;
+    const key = `${rot[0].toFixed(3)},${rot[1].toFixed(3)},${z},${Math.floor(now / 2000)}`;
+    if (key !== baseKey) {
+      baseKey = key; ctx = bctx; path.context(bctx);
+      try { paintBase(now, st); } finally { ctx = main; path.context(main); }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
     // Noms des pays : apparaissent en zoomant (plus on zoome, plus il y en a)
     if (z >= 1.8) {
       const nb = []; const minArea = 0.05 / (z * z);
@@ -120,7 +149,7 @@ export function createGlobe(box, h) {
         if (nb.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
         nb.push(b);
         ctx.globalAlpha = Math.min(0.75, (z - 1.8) * 0.9);
-        ctx.fillStyle = colors.light ? 'rgba(40,50,64,1)' : 'rgba(200,190,235,1)'; ctx.fillText(label, x, y);
+        ctx.fillStyle = colors.light ? 'rgba(40,50,64,1)' : 'rgba(215,215,220,1)'; ctx.fillText(label, x, y);
       }
       ctx.globalAlpha = 1; ctx.textAlign = 'start';
     }
@@ -132,7 +161,7 @@ export function createGlobe(box, h) {
       const n = 48, pts = [];
       for (let k = 0; k <= n; k++) { const ll = ip(k / n); const lift = 1 + 0.05 * Math.sin((k / n) * Math.PI); pts.push({ ll, lift, vis: L.d3.geoDistance(ll, [-rot[0], -rot[1]]) < Math.PI / 2 - 0.18 }); }
       const xy = (p) => { const q = proj(p.ll); return [cx + (q[0] - cx) * p.lift, cy + (q[1] - cy) * p.lift]; };
-      ctx.lineWidth = 1; ctx.strokeStyle = colors.light ? 'rgba(110,69,201,.25)' : 'rgba(177,151,252,.22)';
+      ctx.lineWidth = 1; ctx.strokeStyle = colors.light ? 'rgba(110,69,201,.25)' : `rgba(${colors.rgb},.22)`;
       ctx.beginPath(); let on = false;
       for (const p of pts) { if (!p.vis) { on = false; continue; } const [x, y] = xy(p); if (on) ctx.lineTo(x, y); else ctx.moveTo(x, y); on = true; }
       ctx.stroke();
@@ -143,7 +172,7 @@ export function createGlobe(box, h) {
         if (d < 0 || d > 0.22 || !pts[k].vis || !pts[k - 1].vis) continue;
         const a2 = 1 - d / 0.22;
         const [x0, y0] = xy(pts[k - 1]), [x1, y1] = xy(pts[k]);
-        ctx.strokeStyle = `rgba(${colors.light ? '110,69,201' : '177,151,252'},${a2})`; ctx.lineWidth = 1 + 1.6 * a2;
+        ctx.strokeStyle = `rgba(${colors.light ? '110,69,201' : colors.rgb},${a2})`; ctx.lineWidth = 1 + 1.6 * a2;
         ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
       }
     });
@@ -160,12 +189,12 @@ export function createGlobe(box, h) {
         ctx.beginPath(); ctx.arc(x, y, 4 + ph * 14, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.globalAlpha = 1 - ph; ctx.lineWidth = 1.2; ctx.stroke(); ctx.globalAlpha = 1;
       }
       if (id === hover || id === sel) { ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fillStyle = `${colors.accent}40`; ctx.fill(); }
-      ctx.beginPath(); ctx.arc(x, y, open ? 4 : 3.2, 0, Math.PI * 2); ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = open ? 12 : 0; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.arc(x, y, open ? 4 : 3.2, 0, Math.PI * 2); ctx.fillStyle = col; if (open) { ctx.save(); ctx.globalAlpha = 0.22; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill(); ctx.restore(); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); } ctx.fill();
       ctx.lineWidth = 1.2; ctx.strokeStyle = colors.bg; ctx.stroke();
       // Activité du bot sur cette place : losange mauve, éclair qui s'étend après un nouveau trade
       const bt = st.bot?.(id);
       if (bt) {
-        ctx.save(); ctx.translate(x, y - 11); ctx.rotate(Math.PI / 4); ctx.fillStyle = colors.accent; ctx.shadowColor = colors.accent; ctx.shadowBlur = 10; ctx.fillRect(-3, -3, 6, 6); ctx.restore();
+        ctx.save(); ctx.translate(x, y - 11); ctx.rotate(Math.PI / 4); ctx.fillStyle = colors.accent; ctx.globalAlpha = 0.25; ctx.fillRect(-6, -6, 12, 12); ctx.globalAlpha = 1; ctx.fillRect(-3, -3, 6, 6); ctx.restore();
         const age = Date.now() - bt.flash;
         if (bt.flash && age < 3000) { const k = age / 3000; ctx.beginPath(); ctx.arc(x, y, 6 + k * 40, 0, Math.PI * 2); ctx.strokeStyle = colors.accent; ctx.globalAlpha = 1 - k; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1; }
       }
@@ -189,15 +218,15 @@ export function createGlobe(box, h) {
         if (bot) { ctx.font = '700 9.5px Inter, system-ui, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = colors.bg; ctx.strokeText(bot, x + 8, y + 19); ctx.fillStyle = colors.accent; ctx.fillText(bot, x + 8, y + 19); }
       }
     }
-    // Reflet sur le bord
-    const rim = ctx.createRadialGradient(cx, cy, RZ * 0.75, cx, cy, RZ);
-    rim.addColorStop(0, 'transparent'); rim.addColorStop(1, colors.light ? 'rgba(110,69,201,.12)' : 'rgba(177,151,252,.16)');
-    ctx.fillStyle = rim; ctx.beginPath(); path({ type: 'Sphere' }); ctx.fill();
   }
 
   function frame(now) {
     raf = 0;
     if (!running) return;
+    const auto = !tween && !drag && !pinch && Math.abs(vel[0]) + Math.abs(vel[1]) <= 0.01;
+    // Animation décorative : 12 images/s, en pause pendant le défilement ; pleine vitesse quand on manipule le globe
+    if (auto && (now - lastDraw < 79 || now - lastScroll < 160)) { if (visible && !document.hidden) raf = requestAnimationFrame(frame); return; }
+    const dt = Math.min(100, now - lastDraw); lastDraw = now;
     if (tween) {
       const k = Math.min(1, (now - tween.t0) / 900), e = 1 - (1 - k) ** 3;
       rot = [tween.from[0] + (tween.to[0] - tween.from[0]) * e, tween.from[1] + (tween.to[1] - tween.from[1]) * e];
@@ -205,7 +234,7 @@ export function createGlobe(box, h) {
       if (k >= 1) tween = null;
     } else if (!drag) {
       if (Math.abs(vel[0]) + Math.abs(vel[1]) > 0.01) { rot[0] += vel[0]; rot[1] = Math.max(-70, Math.min(70, rot[1] + vel[1])); vel = [vel[0] * 0.94, vel[1] * 0.94]; }
-      else if (!h.reduced() && now - lastInteract > 5000 && !sel && z < 1.3) rot[0] += 0.06; // rotation lente vers l'est
+      else if (!h.reduced() && now - lastInteract > 5000 && !sel && z < 1.3) rot[0] += 0.0036 * dt; // rotation lente vers l'est
     }
     draw(now);
     if (visible && !document.hidden) raf = requestAnimationFrame(frame);
@@ -308,17 +337,19 @@ export function createGlobe(box, h) {
   io?.observe(cv);
   const onVis = () => kick();
   document.addEventListener('visibilitychange', onVis);
+  const onScroll = () => { lastScroll = performance.now(); };
+  window.addEventListener('scroll', onScroll, { passive: true });
   const ro = 'ResizeObserver' in window ? new ResizeObserver(() => { resize(); kick(); }) : null;
   ro?.observe(box);
   const themeObs = new MutationObserver(() => { readColors(); kick(); });
-  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-larp'] });
 
   return {
     async start() {
       running = true;
       if (!L) {
         try { L = await loadLibs(); } catch { box.classList.add('lm-globe-na'); return false; }
-        proj = L.d3.geoOrthographic().clipAngle(90).precision(0.5);
+        proj = L.d3.geoOrthographic().clipAngle(90).precision(0);
         path = L.d3.geoPath(proj, ctx);
         resize();
       }

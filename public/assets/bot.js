@@ -85,9 +85,13 @@ const TVC = { bg: '#0f1217', txt: '#b2b5be', grid: 'rgba(42, 46, 57, 0.55)', lin
   font: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif' };
 const TVC_DARK = { ...TVC };
 const TVC_LIGHT = { ...TVC, bg: '#ffffff', txt: '#131722', grid: 'rgba(42, 46, 57, 0.07)', line: '#e0e3eb', cross: '#9598a1', label: '#6a6d78' };
+// Thème noir et gris (par défaut) : fond noir, bougies claires en hausse et gris foncé en baisse ; zones des trades en vert et rouge
+const TVC_NOIR = { ...TVC, bg: '#0c0c0d', txt: '#a9a9ae', grid: 'rgba(255, 255, 255, 0.045)', line: '#2a2a2d', cross: '#8a8a90', label: '#3a3a3e',
+  up: '#e6e6e8', dn: '#66666b', volUp: 'rgba(230, 230, 232, 0.28)', volDn: 'rgba(110, 110, 115, 0.35)', entry: '#ffffff' };
+const isNoir = () => document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.larp === 'noir';
 const isLight = () => document.documentElement.dataset.theme === 'light';
 /** Couleurs du graphique selon le thème du site (sombre / clair). */
-function applyChartTheme() { Object.assign(TVC, isLight() ? TVC_LIGHT : TVC_DARK); }
+function applyChartTheme() { Object.assign(TVC, isLight() ? TVC_LIGHT : isNoir() ? TVC_NOIR : TVC_DARK); }
 
 /**
  * Zones d'un trade, comme l'outil « position longue / courte » de TradingView : rouge de l'entrée au stop d'origine,
@@ -514,7 +518,7 @@ export function createBot(ctx) {
     const css = getComputedStyle(document.documentElement);
     const v = (k, d) => (css.getPropertyValue(k).trim() || d);
     const MAIN = v('--l-main', '#ff4fa3'), LIGHT = v('--l-light', '#ffb3d9'), PALE = v('--l-pale', '#ffe3f1'), DARK = v('--l-dark', '#b8236e'), RGB = v('--l-main-rgb', '255, 79, 163');
-    const UPc = '#2ee59d', DNc = '#ff4d6d', MUT = '#b8a6b2', HI = '#fff4fa';
+    const UPc = '#2ee59d', DNc = '#ff4d6d', MUT = isNoir() ? '#a1a1a6' : '#b8a6b2', HI = isNoir() ? '#ffffff' : '#fff4fa';
     const W = 1080, H = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     const SERIF = 'Didot, "Bodoni 72", "Playfair Display", Georgia, serif', SANS = 'Inter, system-ui, sans-serif';
@@ -527,7 +531,7 @@ export function createBot(ctx) {
       return { a, v: x };
     }).sort((p, q) => q.v - p.v);
     // fond : noir profond, halos de la couleur du thème, quadrillage léger, paillettes
-    g.fillStyle = '#07030a'; g.fillRect(0, 0, W, H);
+    g.fillStyle = isNoir() ? '#070708' : '#07030a'; g.fillRect(0, 0, W, H);
     const halo = (x, y, r, a) => { const h = g.createRadialGradient(x, y, 0, x, y, r); h.addColorStop(0, `rgba(${RGB},${a})`); h.addColorStop(1, `rgba(${RGB},0)`); g.fillStyle = h; g.fillRect(0, 0, W, H); };
     halo(W * 0.85, 120, 900, 0.35); halo(W * 0.1, H * 0.95, 800, 0.22); halo(W / 2, 760, 520, 0.18);
     g.strokeStyle = `rgba(${RGB},.06)`; g.lineWidth = 1; for (let y = 0; y < H; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
@@ -1074,9 +1078,10 @@ export function createBot(ctx) {
     if (!box.isConnected || srcOf() === 'tv') return; // entre-temps : retour au graphique TradingView
     if (st.tf !== tf0 || st.market !== mk0) return; // réponse d'un ancien choix : le nouveau graphique arrive
     if (!data?.candles?.length) { box.innerHTML = `<p class="tm-empty">${t('bot.chartNa')}</p>`; st.chart?.chart?.remove(); st.chart = null; return; }
-    const key = `${m.id}:${st.tf}`;
+    applyChartTheme();
+    const key = `${m.id}:${st.tf}:${document.documentElement.dataset.theme}:${document.documentElement.dataset.larp || ''}`; // autre couleur : graphique recréé
     // Couleurs et réglages de TradingView (thème sombre)
-    const UP = TVC.up, DN = TVC.dn;
+    const UP = TVC_DARK.up, DN = TVC_DARK.dn; // objectif, stop et résultats : toujours vert / rouge ; bougies : TVC
     const prec = m.id === 'eurusd' ? 5 : 2;
     if (!st.chart || st.chart.key !== key || !box.contains(st.chart.host)) {
       st.chart?.chart?.remove();
@@ -1095,7 +1100,7 @@ export function createBot(ctx) {
         rightPriceScale: { borderColor: TVC.line, scaleMargins: { top: 0.1, bottom: 0.22 } },
         crosshair: { mode: 0, vertLine: { color: TVC.cross, width: 1, style: 3, labelBackgroundColor: TVC.label }, horzLine: { color: TVC.cross, width: 1, style: 3, labelBackgroundColor: TVC.label } },
         timeScale: { borderColor: TVC.line, timeVisible: st.tf !== '1d', secondsVisible: false, rightOffset: 8 } });
-      const series = chart.addSeries(LWC.CandlestickSeries, { upColor: UP, downColor: DN, borderVisible: false, wickUpColor: UP, wickDownColor: DN,
+      const series = chart.addSeries(LWC.CandlestickSeries, { upColor: TVC.up, downColor: TVC.dn, borderVisible: false, wickUpColor: TVC.up, wickDownColor: TVC.dn,
         priceFormat: { type: 'price', precision: prec, minMove: prec === 5 ? 0.00001 : 0.01 },
         // Zoom automatique en prix : l'échelle englobe l'entrée, le stop et l'objectif des trades visibles
         autoscaleInfoProvider: (orig) => {

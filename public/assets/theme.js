@@ -4,7 +4,7 @@
 (function () {
   var KEY = 'marches:theme';
   var MODES = ['auto', 'dark', 'light'];
-  var BG = { dark: '#09040a', light: '#eef1f4' };
+  var BG = { dark: '#0a0a0b', light: '#eef1f4' };
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
   function read() {
     // Par défaut : sombre (style terminal) ; « auto » suit l'appareil quand on le choisit
@@ -36,7 +36,9 @@
   apply();
   // Taille du texte choisie dans l'app (zoom de l'interface), appliquée avant l'affichage.
   try { var z = JSON.parse(localStorage.getItem('marches:textScale')); if ([0.9, 1.15, 1.3].indexOf(z) >= 0) document.documentElement.style.zoom = String(z); } catch (e) { /* défaut */ }
-  // Couleur du thème larp (rose par défaut, or ou violet), choisie avec le bouton 💎 (assets/larp.js)
-  try { var lc = JSON.parse(localStorage.getItem('marches:larp')); if (lc === 'gold' || lc === 'violet') document.documentElement.dataset.larp = lc; } catch (e) { /* défaut */ }
+  // Couleur du thème sombre : noir et gris par défaut (v179), ou rose, or, violet, choisie avec le bouton 💎 (assets/larp.js)
+  var lc = 'noir';
+  try { var c0 = JSON.parse(localStorage.getItem('marches:color')); if (['rose', 'gold', 'violet'].indexOf(c0) >= 0) lc = c0; } catch (e) { /* défaut */ }
+  if (lc !== 'rose') document.documentElement.dataset.larp = lc;
   window.marchesTheme = { modes: MODES, pref: function () { return pref; }, resolved: resolved, set: set };
 })();
