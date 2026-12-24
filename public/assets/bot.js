@@ -21,6 +21,15 @@ const TV = { gold: 'COMEX:GC1!', nas100: 'NASDAQ:NDX', spx: 'SP:SPX', eurusd: 'F
 const TV_EMBED = { ...TV, gold: 'OANDA:XAUUSD', nas100: 'CAPITALCOM:US100', spx: 'CAPITALCOM:US500', silver: 'OANDA:XAGUSD', dow: 'CAPITALCOM:US30', russell: 'CAPITALCOM:RTY', btc: 'BINANCE:BTCUSDT.P', eth: 'BINANCE:ETHUSDT.P', nasx: 'CAPITALCOM:US100', sol: 'BINANCE:SOLUSDT.P' };
 // Bouton « TV ↗ » : un marché qu'on peut trader, pas l'indice. Compte FTMO choisi → CFD ; sinon → contrat futures des prop firms
 const TV_FUT = { nas100: 'CME_MINI:NQ1!', spx: 'CME_MINI:ES1!', dow: 'CBOT_MINI:YM1!', russell: 'CME_MINI:RTY1!' };
+const FUT = { nas100: ['NQ', 'NQ=F', 0.25], spx: ['ES', 'ES=F', 0.25], dow: ['YM', 'YM=F', 1], russell: ['RTY', 'RTY=F', 0.1] }; // nom, symbole Yahoo, pas de cotation
+/** Écart future − indice : médiane des 15 dernières minutes cotées par les deux (jamais un cours figé contre un cours en direct). */
+export function futBasis(idx, fut) {
+  const at = new Map((fut || []).map((c) => [c[0], c[4]]));
+  const d = (idx || []).filter((c) => c[0] % 60 === 0 && at.has(c[0])).slice(-15);
+  if (d.length < 5) return null;
+  const v = d.map((c) => at.get(c[0]) - c[4]).sort((a, b) => a - b);
+  return { basis: v[v.length >> 1], at: d[d.length - 1][0] };
+}
 const tvTrade = (market, firm) => (firm === 'FTMO' ? TV_EMBED[market] : TV_FUT[market] || TV[market] || TV_EMBED[market]) || '';
 const tvHref = (sym) => (sym ? `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}` : 'https://www.tradingview.com/chart/');
 // Code court affiché à la place d'un émoji (contrat équivalent)
@@ -1021,6 +1030,32 @@ export function createBot(ctx) {
     return [...g.values()].map((x) => ({ ...x, avg: x.sum / x.n }));
   }
   function zmode() { if (!st.zmode) { try { st.zmode = localStorage.getItem(ZONES_KEY) || 'recent'; } catch { st.zmode = 'recent'; } } return st.zmode; }
+  /* Niveaux des positions ouvertes convertis au prix du future (NQ, ES, YM, RTY), sous le graphique */
+  async function futLevels() {
+    const box = st.el?.querySelector('#bot-fut'); if (!box) return;
+    const mk = st.market, F = FUT[mk], m = st.d?.markets?.find((x) => x.id === mk), pos = F ? positionsOn(mk) : [];
+    if (!F || !m || !pos.length) { box.hidden = true; return; }
+    const c = (st.fut ??= {})[mk];
+    if (!c || Date.now() - c.t > 120_000) {
+      const get = async (sym) => (await ctx.getJSON(`/api/candles?kind=i&symbol=${encodeURIComponent(sym)}&tf=1m`)).body?.candles;
+      let b = null;
+      try { b = futBasis(...await Promise.all([get(m.symbol), get(F[1])])); } catch { /* n/d */ }
+      st.fut[mk] = { t: Date.now(), b: b || c?.b || null };
+      if (st.market !== mk || !box.isConnected) return;
+    }
+    const b = st.fut[mk].b;
+    box.hidden = false;
+    if (!b) { box.innerHTML = `<b>${F[0]}</b> ${esc(t('bot.futNa'))}`; return; }
+    const dp = F[2] === 1 ? 0 : F[2] === 0.1 ? 1 : 2;
+    const f = (v) => v.toLocaleString(ctx.locale(), { minimumFractionDigits: dp, maximumFractionDigits: dp });
+    const conv = (v) => Math.round((v + b.basis) / F[2]) * F[2];
+    const g = new Map();
+    for (const p of pos) { const k = [p.side, p.entry, p.sl, p.tp].join('|'); g.set(k, { p, n: (g.get(k)?.n || 0) + 1 }); }
+    const cell = (l, v, e, cls) => (Number.isFinite(v) ? `<span><i>${l}</i><b class="${cls}">${f(conv(v))}</b>${e == null ? '' : `<small>${v >= e ? '+' : '−'}${f(Math.abs(conv(v) - conv(e)))}</small>`}</span>` : '<span></span>');
+    box.innerHTML = `<div class="tm-fut-h"><b>${esc(t('bot.futTitle', { f: F[0] }))}</b><span>${F[0]} ≈ ${f(conv(m.price))}</span></div>
+      ${[...g.values()].map(({ p, n }) => `<div class="tm-fut-r"><span>${side(p.side)}<small>×${n}</small></span>${cell(esc(t('bot.futEntry')), p.entry, null, '')}${cell('SL', p.sl, p.entry, 'dn')}${cell('TP', p.tp, p.entry, 'up')}</div>`).join('')}
+      <p>${esc(t('bot.futNote', { f: F[0], b: `${b.basis >= 0 ? '+' : '−'}${f(Math.abs(b.basis))}` }))}</p>`;
+  }
   const tvSym = () => tvTrade(st.market, st.d?.accounts?.find((a) => a.id === st.acct)?.firm);
   const tvLbl = () => `TV ${esc(tvSym().split(':').pop())} ↗`;
   /** Compte changé : le lien TradingView suit (CFD pour FTMO, futures pour les autres). */
@@ -1057,6 +1092,7 @@ export function createBot(ctx) {
   async function drawChart() {
     const box = st.el?.querySelector('#bot-chart');
     if (!box || !st.d) return;
+    futLevels();
     const legend = st.el.querySelector('#bot-legend');
     if (legend) legend.textContent = srcOf() === 'tv' ? t('bot.tvLegend') : t('bot.legend');
     if (srcOf() === 'tv') {
@@ -1496,7 +1532,7 @@ export function createBot(ctx) {
         <section class="tm-panel tm-todayp" id="bot-today"></section>
         <aside class="tm-panel tm-watch" id="bot-watch"></aside>
         <section class="tm-panel tm-main"><div id="bot-cbar"></div><div id="bot-chart" class="tm-chart"></div>
-          <div class="tm-legend" id="bot-legend">${t('bot.legend')}</div></section>
+          <div class="tm-fut" id="bot-fut" hidden></div><div class="tm-legend" id="bot-legend">${t('bot.legend')}</div></section>
         <aside class="tm-side" id="bot-accts"></aside>
         <section class="tm-panel tm-blot" id="bot-blot"></section>
         <div class="tm-foot">${t('bot.disclosure')}${st.d.adapt ? ` · ${esc(trAdapt(st.d.adapt))}` : ''}</div>

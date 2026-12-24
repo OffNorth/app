@@ -2251,3 +2251,11 @@ body::before { animation: none; }
 :is(.tm-main:fullscreen, .tm-main.tm-max) .tm-cb { flex-wrap: nowrap; overflow-x: auto; flex: none; padding: 4px 0; scrollbar-width: none; }
 :is(.tm-main:fullscreen, .tm-main.tm-max) .tm-cb > * { flex: none; }
 :is(.tm-main:fullscreen, .tm-main.tm-max) .tm-cb .tm-fs { order: -1; position: sticky; left: 0; z-index: 2; background: var(--tm-bg0); }
+/* Niveaux du bot convertis au prix du future (v184) */
+.tm-fut { padding: 8px 10px; border-top: 1px solid var(--tm-line); font-size: 12px; }
+.tm-fut-h { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 4px; } .tm-fut-h span { font-family: var(--tm-mono); color: var(--tm-mut); }
+.tm-fut-r { display: grid; grid-template-columns: minmax(52px, .7fr) repeat(3, 1fr); gap: 8px; align-items: start; padding: 6px 0; border-top: 1px solid var(--tm-line); font-family: var(--tm-mono); }
+.tm-fut-r span { display: grid; gap: 1px; } .tm-fut-r i { font-style: normal; font-size: 10px; color: var(--tm-mut); } .tm-fut-r b { font-size: 13px; color: var(--tm-hi); }
+.tm-fut-r b.up { color: var(--tm-up); } .tm-fut-r b.dn { color: var(--tm-dn); } .tm-fut-r small, .tm-fut p { font-size: 10.5px; color: var(--tm-mut); }
+.tm-fut p { margin: 6px 0 0; line-height: 1.4; }
+:is(.tm-main:fullscreen, .tm-main.tm-max) .tm-fut { display: none; }
