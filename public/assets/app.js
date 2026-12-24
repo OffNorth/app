@@ -13,7 +13,7 @@ import { createAgents } from './agents.js';
 import { createBot } from './bot.js';
 import { createLiveMap } from './livemap.js';
 const REFRESH_MS = 60_000;
-const APP_BUILD = 179; // à garder égal à VERSION ('v109') dans /sw.js
+const APP_BUILD = 180; // à garder égal à VERSION ('v109') dans /sw.js
 const APP_VERSION = `6.0 · build ${APP_BUILD} (16/12/2026)`;
 const TABS = ['accueil', 'favoris', 'crypto', 'actions', 'indices', 'compte', 'bot'];
 const REGIONS = ['ameriques', 'europe', 'asie', 'afrique', 'carte'];
@@ -2940,6 +2940,20 @@ document.addEventListener('keydown', (e) => {
     }
     reset(); // plus de balayage entre onglets (changement d'onglet involontaire en faisant défiler)
   }, { passive: true });
+})();
+
+/* ---------- Zoom à deux doigts : ne change jamais de page (24/12/2026) ----------
+   1. un doigt du pincement levé sur un onglet, une tuile ou une carte ne compte pas comme un appui (pendant 450 ms) ;
+   2. Safari : dézoomer alors que la page est déjà à sa taille normale n'ouvre plus la vue des onglets du navigateur. */
+(() => {
+  let multi = 0, two = false;
+  const mark = (e) => { if (e.touches.length > 1) two = true; if (two) multi = Date.now(); if (!e.touches.length) two = false; };
+  for (const n of ['touchstart', 'touchend', 'touchcancel']) window.addEventListener(n, mark, { passive: true, capture: true });
+  window.addEventListener('click', (e) => {
+    if (!e.isTrusted || e.detail === 0 || (!two && Date.now() - multi > 450)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  document.addEventListener('gesturechange', (e) => { if (e.scale < 1 && (window.visualViewport?.scale ?? 1) <= 1.01) e.preventDefault(); }, { passive: false });
 })();
 
 /* ---------- Rafraîchissement auto (60 s, app visible uniquement) ---------- */
