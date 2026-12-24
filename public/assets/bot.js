@@ -19,6 +19,10 @@ const TV = { gold: 'COMEX:GC1!', nas100: 'NASDAQ:NDX', spx: 'SP:SPX', eurusd: 'F
   tlt: 'NASDAQ:TLT', googl: 'NASDAQ:GOOGL', pltr: 'NASDAQ:PLTR', lly: 'NYSE:LLY', ba: 'NYSE:BA', tsla: 'NASDAQ:TSLA', ung: 'AMEX:UNG' };
 // Symboles intégrables dans le widget (les indices et futures n'y sont pas disponibles : CFD équivalents, comme sur FTMO)
 const TV_EMBED = { ...TV, gold: 'OANDA:XAUUSD', nas100: 'CAPITALCOM:US100', spx: 'CAPITALCOM:US500', silver: 'OANDA:XAGUSD', dow: 'CAPITALCOM:US30', russell: 'CAPITALCOM:RTY', btc: 'BINANCE:BTCUSDT.P', eth: 'BINANCE:ETHUSDT.P', nasx: 'CAPITALCOM:US100', sol: 'BINANCE:SOLUSDT.P' };
+// Bouton « TV ↗ » : un marché qu'on peut trader, pas l'indice. Compte FTMO choisi → CFD ; sinon → contrat futures des prop firms
+const TV_FUT = { nas100: 'CME_MINI:NQ1!', spx: 'CME_MINI:ES1!', dow: 'CBOT_MINI:YM1!', russell: 'CME_MINI:RTY1!' };
+const tvTrade = (market, firm) => (firm === 'FTMO' ? TV_EMBED[market] : TV_FUT[market] || TV[market] || TV_EMBED[market]) || '';
+const tvHref = (sym) => (sym ? `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}` : 'https://www.tradingview.com/chart/');
 // Code court affiché à la place d'un émoji (contrat équivalent)
 const CODE = { btc: 'BTC', eth: 'ETH', gold: 'XAU', nas100: 'NDX', spx: 'SPX', eurusd: 'EURUSD', silver: 'XAG', dow: 'DJI', russell: 'RUT', nasx: 'NQ', sol: 'SOL' };
 const LIVE_MS = 15_000;
@@ -1017,6 +1021,10 @@ export function createBot(ctx) {
     return [...g.values()].map((x) => ({ ...x, avg: x.sum / x.n }));
   }
   function zmode() { if (!st.zmode) { try { st.zmode = localStorage.getItem(ZONES_KEY) || 'recent'; } catch { st.zmode = 'recent'; } } return st.zmode; }
+  const tvSym = () => tvTrade(st.market, st.d?.accounts?.find((a) => a.id === st.acct)?.firm);
+  const tvLbl = () => `TV ${esc(tvSym().split(':').pop())} ↗`;
+  /** Compte changé : le lien TradingView suit (CFD pour FTMO, futures pour les autres). */
+  function tvLink() { const a = st.el?.querySelector('[data-tvlink]'); if (a) { a.href = tvHref(tvSym()); a.title = t('bot.openTV', { m: tvSym() }); a.innerHTML = tvLbl(); } }
   function chartBarHTML() {
     const m = st.d?.markets?.find((x) => x.id === st.market);
     const pos = positionsOn(st.market);
@@ -1029,7 +1037,7 @@ export function createBot(ctx) {
       ${srcOf() === 'bot' ? `<span class="tm-tfs" role="group" aria-label="${esc(t('bot.zones'))}"><i class="tm-tfs-l">${esc(t('bot.zones'))}</i>${[['recent', t('bot.zRecent')], ['all', t('bot.zAll')], ['off', t('bot.zOff')]].map(([v, l]) => `<button type="button" data-bz="${v}" aria-pressed="${zmode() === v}">${esc(l)}</button>`).join('')}</span>` : ''}
       <button type="button" class="tm-tv" data-pine title="${esc(t('bot.pineTitle'))}">Pine</button>
       <button type="button" class="tm-tv tm-fs" data-bfs title="${esc(t('bot.fs'))}" aria-label="${esc(t('bot.fs'))}">⛶</button>
-      <a class="tm-tv" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(TV[st.market] || '')}" target="_blank" rel="noopener" title="${esc(t('bot.openTV', { m: m?.name || '' }))}">TV ↗</a>
+      <a class="tm-tv" data-tvlink href="${esc(tvHref(tvSym()))}" target="_blank" rel="noopener" title="${esc(t('bot.openTV', { m: tvSym() || m?.name || '' }))}">${tvLbl()}</a>
     </div>`;
   }
   // Légende O H L C (style TradingView) : symbole · unité de temps · source, puis les cours de la bougie
@@ -1546,7 +1554,7 @@ export function createBot(ctx) {
       if (e.target.closest('[data-dclose]')) { st.drawer = false; drawerHTML(); st.el.querySelector('[data-adrawer]')?.focus(); return; }
       const ac = e.target.closest('[data-acct]');
       if (ac) {
-        st.acct = ac.dataset.acct; st.drawer = false;
+        st.acct = ac.dataset.acct; st.drawer = false; tvLink();
         if (st.acct === 'all' || st.d?.accounts?.some((a) => a.id === st.acct)) { st.hacct = st.acct; st.shown = PAGE; el.querySelector('#bot-blot').innerHTML = blotterHTML(); }
         try { localStorage.setItem(ACCT_KEY, st.acct); } catch { /* stockage indisponible */ }
         el.querySelector('#bot-accts').innerHTML = accountsHTML();
