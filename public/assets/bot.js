@@ -30,7 +30,7 @@ export function futBasis(idx, fut) {
   const v = d.map((c) => at.get(c[0]) - c[4]).sort((a, b) => a - b);
   return { basis: v[v.length >> 1], at: d[d.length - 1][0] };
 }
-const tvTrade = (market, firm) => (firm === 'FTMO' ? TV_EMBED[market] : TV_FUT[market] || TV[market] || TV_EMBED[market]) || '';
+const tvTrade = (market, firm) => (firm === 'FTMO' || firm === 'The5ers' ? TV_EMBED[market] : TV_FUT[market] || TV[market] || TV_EMBED[market]) || '';
 const tvHref = (sym) => (sym ? `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}` : 'https://www.tradingview.com/chart/');
 // Code court affiché à la place d'un émoji (contrat équivalent)
 const CODE = { btc: 'BTC', eth: 'ETH', gold: 'XAU', nas100: 'NDX', spx: 'SPX', eurusd: 'EURUSD', silver: 'XAG', dow: 'DJI', russell: 'RUT', nasx: 'NQ', sol: 'SOL' };
@@ -413,7 +413,7 @@ export function createBot(ctx) {
 
   // Libellé court d'un compte : « Lucid financé », « Lucid journalier », « Lucid intraday » (2 évaluations Lucid)
   // plans d'une même firme (v144) : MFFU Builder / Rapid EOD / Pro, LucidPro / LucidDaily
-  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily', bulenoxu: 'Ultra Prime 💎', topstepu: 'Ultra Prime 💎', apexu: 'Ultra Prime 💎', tradeifyu: 'Ultra Prime 💎', mffuu: 'Builder Ultra Prime 💎', mffuru: 'Rapid EOD Ultra Prime 💎', mffupu: 'Pro Ultra Prime 💎', lucidprou: 'Pro Ultra Prime 💎', luciddailyu: 'Daily Ultra Prime 💎', lucidu: 'Flex Ultra Prime 💎', alphas: 'Standard', bulenox1: '1 trade/jour 1️⃣', topstep1: '1 trade/jour 1️⃣', apexu1: '1 trade/jour 1️⃣', mffuu1: 'Builder 1 trade/jour 1️⃣', lucidprou1: 'Pro 1 trade/jour 1️⃣', luciddailyu1: 'Daily 1 trade/jour 1️⃣', luciddaily1: 'Daily 50K 1 trade/jour 1️⃣', topstepu1: '1 trade/jour 1️⃣', alphas1: 'Standard 1 trade/jour 1️⃣' };
+  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily', bulenoxu: 'Ultra Prime 💎', topstepu: 'Ultra Prime 💎', apexu: 'Ultra Prime 💎', tradeifyu: 'Ultra Prime 💎', mffuu: 'Builder Ultra Prime 💎', mffuru: 'Rapid EOD Ultra Prime 💎', mffupu: 'Pro Ultra Prime 💎', lucidprou: 'Pro Ultra Prime 💎', luciddailyu: 'Daily Ultra Prime 💎', lucidu: 'Flex Ultra Prime 💎', alphas: 'Standard', bulenox1: '1 trade/jour 1️⃣', topstep1: '1 trade/jour 1️⃣', apexu1: '1 trade/jour 1️⃣', mffuu1: 'Builder 1 trade/jour 1️⃣', lucidprou1: 'Pro 1 trade/jour 1️⃣', luciddailyu1: 'Daily 1 trade/jour 1️⃣', luciddaily1: 'Daily 50K 1 trade/jour 1️⃣', luciddaily150: 'Daily 150K 1 trade/jour 1️⃣', ftmo1: '100K 1 trade/jour 1️⃣', the5ers1: '100K 1 trade/jour 1️⃣', topstepu1: '1 trade/jour 1️⃣', alphas1: 'Standard 1 trade/jour 1️⃣' };
   // comptes « sélectifs » (v153) : plan de la firme + « sélectif »
   const SEL_PLAN = { mffus: 'Builder', mffurs: 'Rapid EOD', mffups: 'Pro', lucidpros: 'Pro', luciddailys: 'Daily', luciddaily100s: 'Daily 100K' };
   const tagOf = (a) => { if (PLAN[a.id]) return PLAN[a.id]; if (a.tag === 'selective') return `${SEL_PLAN[a.id] ? `${SEL_PLAN[a.id]} ` : ''}${t('bot.tagSelective')} 🎯`; const g = a.tag || (a.id === 'lucidf' ? 'funded' : ''); return g === 'funded' ? t('bot.fundedShort') : g === 'daily' ? t('bot.tagDaily') : g === 'intraday' ? t('bot.tagIntraday') : g === 'combined' ? t('bot.tagCombined') : g === 'aggressive' ? t('bot.tagAggressive') : g === 'safe' ? t('bot.tagSafe') : g === 'top6' ? t('bot.tagTop6') : g === 'claude' ? t('bot.tagClaude') : g === 'top10' ? t('bot.tagTop10') : ''; };
@@ -1451,7 +1451,7 @@ export function createBot(ctx) {
   const typeOf = (a) => (['LLM', 'AI stocks'].includes(a.firm) ? 'ai' : a.tag === 'ultra' || /Ultra Prime/.test(a.label || '') ? 'ultra' : a.tag === 'top6' || a.tag === 'top10' ? 'top'
     : ['claude', 'extreme', 'selective'].includes(a.tag) || a.id === 'lucid1' || a.tag === 'oneday' ? 'special' : a.tag === 'funded' || a.fundedOnly ? 'funded' : 'std');
   const TYPE_ORDER = ['ultra', 'std', 'top', 'special', 'funded', 'ai'];
-  const FIRM_ORDER = ['FTMO', 'Topstep', 'MFFU', 'Apex', 'Bulenox', 'Lucid', 'Alpha Futures', 'Tradeify'];
+  const FIRM_ORDER = ['FTMO', 'The5ers', 'Topstep', 'MFFU', 'Apex', 'Bulenox', 'Lucid', 'Alpha Futures', 'Tradeify'];
   function acctGroups() {
     const by = acctSort(), m = new Map();
     for (const a of st.d.accounts) { const k = by === 'type' ? typeOf(a) : firmOf(a); if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
