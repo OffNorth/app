@@ -66,6 +66,7 @@ export function createMcSim({ t, esc }) {
     { firm: 'Bulenox', max: 11, def: 'bulenox1', n: 3 },
     { firm: 'MyFundedFutures', max: 1, def: 'mffuu1', n: 1 },
     { firm: 'FTMO', max: 4, def: 'ftmo1', n: 0 }, // version par défaut : 100K 1 trade/jour (24/12/2026) ; 0 par défaut : CFD, 12 stratégies sur 37 sans historique dans la simulation ; 400K max par trader
+    { firm: 'The5ers', max: 5, def: 'the5ers1', n: 0 }, // 26/12/2026 ; 0 par défaut : CFD ; copie entre ses comptes permise jusqu'à 500K au total (source tierce)
   ];
   function loadPf() {
     if (S.pf || S.pfLoading) return;
