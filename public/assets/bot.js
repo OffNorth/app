@@ -309,9 +309,10 @@ export function createBot(ctx) {
     if (s.startsWith('exit signal') || s.startsWith('signal de sortie')) return t('bot.rExit');
     return r;
   }
-  function trProgram(p) {
+  function trProgram(p, phase) {
     const s = String(p || '');
     if (s === '1-step challenge') return t('bot.p1step');
+    if (s.startsWith('2-step challenge')) return t('bot.p2step', { n: phase === 2 ? 2 : 1 });
     const m = s.match(/^(.+) (evaluation|funded)$/);
     if (m) return t(m[2] === 'funded' ? 'bot.pFunded' : 'bot.pEval', { f: m[1] });
     return s;
@@ -413,7 +414,7 @@ export function createBot(ctx) {
 
   // Libellé court d'un compte : « Lucid financé », « Lucid journalier », « Lucid intraday » (2 évaluations Lucid)
   // plans d'une même firme (v144) : MFFU Builder / Rapid EOD / Pro, LucidPro / LucidDaily
-  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily', bulenoxu: 'Ultra Prime 💎', topstepu: 'Ultra Prime 💎', apexu: 'Ultra Prime 💎', tradeifyu: 'Ultra Prime 💎', mffuu: 'Builder Ultra Prime 💎', mffuru: 'Rapid EOD Ultra Prime 💎', mffupu: 'Pro Ultra Prime 💎', lucidprou: 'Pro Ultra Prime 💎', luciddailyu: 'Daily Ultra Prime 💎', lucidu: 'Flex Ultra Prime 💎', alphas: 'Standard', bulenox1: '1 trade/jour 1️⃣', topstep1: '1 trade/jour 1️⃣', apexu1: '1 trade/jour 1️⃣', mffuu1: 'Builder 1 trade/jour 1️⃣', lucidprou1: 'Pro 1 trade/jour 1️⃣', luciddailyu1: 'Daily 1 trade/jour 1️⃣', luciddaily1: 'Daily 50K 1 trade/jour 1️⃣', luciddaily150: 'Daily 150K 1 trade/jour 1️⃣', ftmo1: '100K 1 trade/jour 1️⃣', prime26: 'Prime 2026 🧪', prime27: 'Prime 2027 🛡️', the5ers1: '100K 1 trade/jour 1️⃣', topstepu1: '1 trade/jour 1️⃣', alphas1: 'Standard 1 trade/jour 1️⃣' };
+  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily', bulenoxu: 'Ultra Prime 💎', topstepu: 'Ultra Prime 💎', apexu: 'Ultra Prime 💎', tradeifyu: 'Ultra Prime 💎', mffuu: 'Builder Ultra Prime 💎', mffuru: 'Rapid EOD Ultra Prime 💎', mffupu: 'Pro Ultra Prime 💎', lucidprou: 'Pro Ultra Prime 💎', luciddailyu: 'Daily Ultra Prime 💎', lucidu: 'Flex Ultra Prime 💎', alphas: 'Standard', bulenox1: '1 trade/jour 1️⃣', topstep1: '1 trade/jour 1️⃣', apexu1: '1 trade/jour 1️⃣', mffuu1: 'Builder 1 trade/jour 1️⃣', lucidprou1: 'Pro 1 trade/jour 1️⃣', luciddailyu1: 'Daily 1 trade/jour 1️⃣', luciddaily1: 'Daily 50K 1 trade/jour 1️⃣', luciddaily150: 'Daily 150K 1 trade/jour 1️⃣', ftmo1: '100K 1 trade/jour 1️⃣', prime26: 'Prime 2026 🧪', prime27: 'Prime 2027 🛡️', blitz: 'Blitz 200K ⚡', the5ers1: '100K 1 trade/jour 1️⃣', topstepu1: '1 trade/jour 1️⃣', alphas1: 'Standard 1 trade/jour 1️⃣' };
   // comptes « sélectifs » (v153) : plan de la firme + « sélectif »
   const SEL_PLAN = { mffus: 'Builder', mffurs: 'Rapid EOD', mffups: 'Pro', lucidpros: 'Pro', luciddailys: 'Daily', luciddaily100s: 'Daily 100K' };
   const tagOf = (a) => { if (PLAN[a.id]) return PLAN[a.id]; if (a.tag === 'selective') return `${SEL_PLAN[a.id] ? `${SEL_PLAN[a.id]} ` : ''}${t('bot.tagSelective')} 🎯`; const g = a.tag || (a.id === 'lucidf' ? 'funded' : ''); return g === 'funded' ? t('bot.fundedShort') : g === 'daily' ? t('bot.tagDaily') : g === 'intraday' ? t('bot.tagIntraday') : g === 'combined' ? t('bot.tagCombined') : g === 'aggressive' ? t('bot.tagAggressive') : g === 'safe' ? t('bot.tagSafe') : g === 'top6' ? t('bot.tagTop6') : g === 'claude' ? t('bot.tagClaude') : g === 'top10' ? t('bot.tagTop10') : ''; };
@@ -830,11 +831,11 @@ export function createBot(ctx) {
     </details>`;
   }
   // Firme qui interdit les bots (Apex, data.accounts[].bots = 'banned', bot v6.96) : en vrai, ce compte se trade à la main
-  const botsBan = (a) => (a.id === 'prime26' ? `<span class="tm-ban" title="${esc(t('bot.primeNote'))}">🧪 ${esc(t('bot.primeTag'))}</span>` : a.id === 'prime27' ? `<span class="tm-ph-t" title="${esc(t('bot.prime27Note'))}">🛡️ ${esc(t('bot.prime27Tag'))}</span>` : a.bots === 'banned' ? `<span class="tm-ban" title="${esc(t('mc.apexBots', { f: a.firm }))}">🚫 ${esc(t('mc.botsBan'))}</span>` : '');
+  const botsBan = (a) => (a.id === 'prime26' ? `<span class="tm-ban" title="${esc(t('bot.primeNote'))}">🧪 ${esc(t('bot.primeTag'))}</span>` : a.id === 'prime27' ? `<span class="tm-ph-t" title="${esc(t('bot.prime27Note'))}">🛡️ ${esc(t('bot.prime27Tag'))}</span>` : a.id === 'blitz' ? `<span class="tm-ph-t" title="${esc(t('bot.blitzNote'))}">⚡ ${esc(t('bot.blitzTag'))}</span>` : a.bots === 'banned' ? `<span class="tm-ban" title="${esc(t('mc.apexBots', { f: a.firm }))}">🚫 ${esc(t('mc.botsBan'))}</span>` : '');
   function accountHTML(a) {
     const ret = ((a.equity / a.capital) - 1) * 100;
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
-    const phase = a.phase === 'funded' ? t('bot.funded') : `${esc(trProgram(a.program))} · ${t('bot.attempt', { n: a.attempt })}`;
+    const phase = a.phase === 'funded' ? t('bot.funded') : `${esc(trProgram(a.program, a.phase))} · ${t('bot.attempt', { n: a.attempt })}`;
     const row = (k, v, extra = '') => `<div class="tm-kv"><span>${k}</span><b>${v}</b>${extra}</div>`;
     if (a.id === 'llm' || (a.id === 'llmstocks' && !isNum(a.target))) { // test paper du trader LLM (crypto) ; l'IA bourse a ses règles façon Lucid (carte normale + journal) : pas d'objectif ni de perte max, juste le solde et les trades
       const cl = a.closed, w = cl.filter((x) => x.pnl > 0).length;
@@ -1449,7 +1450,7 @@ export function createBot(ctx) {
   const acctSort = () => (lsGet(SORT_KEY) === 'type' ? 'type' : 'firm');
   const firmOf = (a) => (/^Lucid/.test(a.firm || '') ? 'Lucid' : a.firm === 'MyFundedFutures' ? 'MFFU' : a.firm || '—');
   const typeOf = (a) => (['LLM', 'AI stocks'].includes(a.firm) ? 'ai' : a.tag === 'ultra' || /Ultra Prime/.test(a.label || '') ? 'ultra' : a.tag === 'top6' || a.tag === 'top10' ? 'top'
-    : ['claude', 'extreme', 'selective'].includes(a.tag) || a.id === 'lucid1' || a.tag === 'oneday' || a.tag === 'prime26' || a.tag === 'prime27' ? 'special' : a.tag === 'funded' || a.fundedOnly ? 'funded' : 'std');
+    : ['claude', 'extreme', 'selective'].includes(a.tag) || a.id === 'lucid1' || a.tag === 'oneday' || a.tag === 'prime26' || a.tag === 'prime27' || a.tag === 'blitz' ? 'special' : a.tag === 'funded' || a.fundedOnly ? 'funded' : 'std');
   const TYPE_ORDER = ['ultra', 'std', 'top', 'special', 'funded', 'ai'];
   const FIRM_ORDER = ['FTMO', 'The5ers', 'Topstep', 'MFFU', 'Apex', 'Bulenox', 'Lucid', 'Alpha Futures', 'Tradeify'];
   function acctGroups() {
