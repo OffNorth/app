@@ -1693,6 +1693,19 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .mcs-tile b { font-family: var(--tm-mono); color: var(--tm-hi); font-weight: 600; }
 .mcs-up { color: var(--tm-up) !important; } .mcs-dn { color: var(--tm-dn) !important; }
 .mcs-cap { color: var(--tm-mut); font-size: 10.5px; margin-bottom: 2px; }
+/* année par année : une colonne par année, gain au-dessus de la ligne, perte en dessous ; rayé = années qui ont servi à choisir les stratégies */
+.mcs-yrs { display: flex; gap: 2px; margin: 6px 0 2px; }
+.mcs-yr { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: 0; border: 0; background: none; cursor: pointer; text-align: center; font: 600 10px/14px var(--tm-mono); color: var(--tm-hi); }
+.mcs-yr[aria-pressed="true"] { background: var(--tm-bg2); } .mcs-yr:focus-visible { outline: 2px solid var(--tm-hi); outline-offset: 1px; }
+.mcs-yr b { display: block; font-weight: 600; height: 14px; white-space: nowrap; }
+.mcs-yr i { display: block; width: min(100%, 26px); margin: 0 auto; background: var(--tm-up); border-radius: 4px 4px 0 0; }
+.mcs-yu, .mcs-yd { display: flex; flex-direction: column; } .mcs-yu { justify-content: flex-end; border-bottom: 1px solid var(--tm-mut); }
+.mcs-yneg i { background: var(--tm-dn); border-radius: 0 0 4px 4px; }
+.mcs-yfit i, .mcs-ykf { background: repeating-linear-gradient(135deg, var(--tm-up) 0 3px, color-mix(in srgb, var(--tm-up) 25%, transparent) 3px 6px); }
+.mcs-yneg.mcs-yfit i { background: repeating-linear-gradient(135deg, var(--tm-dn) 0 3px, color-mix(in srgb, var(--tm-dn) 25%, transparent) 3px 6px); }
+.mcs-yl { color: var(--tm-mut); font-weight: 400; }
+.mcs-ytip { min-height: 16px; margin: 4px 0 0; font: 11px/16px var(--tm-mono); color: var(--tm-hi); }
+.mcs-yk { white-space: nowrap; margin-left: 8px; } .mcs-ykf { display: inline-block; width: 11px; height: 9px; margin-right: 4px; vertical-align: -1px; border-radius: 2px; }
 .mcs-hist svg { width: 100%; height: 70px; display: block; }
 .mcs-hb-up { fill: color-mix(in srgb, var(--tm-up) 65%, transparent); } .mcs-hb-dn { fill: color-mix(in srgb, var(--tm-dn) 65%, transparent); }
 .mcs-zero { stroke: var(--tm-mut); stroke-dasharray: 2 2; } .mcs-curline { stroke: var(--tm-acc); stroke-width: 3; }
@@ -1712,7 +1725,7 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .mcs-se, .mcs-sf { fill: none; stroke-width: 1.6; stroke-linejoin: round; }
 .mcs-se { stroke: var(--tm-blue); } .mcs-sf { stroke: var(--tm-up); }
 .mcs-cur { stroke: var(--tm-acc); stroke-width: 1; opacity: .7; }
-.mcs-mk { font-size: 12px; font-weight: 700; } .mcs-mk-P { fill: var(--tm-up); } .mcs-mk-F, .mcs-mk-L { fill: var(--tm-dn); }
+.mcs-mk { font-size: 12px; font-weight: 700; } .mcs-mk-P, .mcs-mk-Q { fill: var(--tm-up); } .mcs-mk-F, .mcs-mk-L { fill: var(--tm-dn); }
 .mcs-net { fill: none; stroke-width: 2; } .mcs-net-up { stroke: var(--tm-up); } .mcs-net-dn { stroke: var(--tm-dn); }
 .mcs-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; color: var(--tm-mut); font-size: 10.5px; margin: 4px 0 8px; }
 .mcs-legend i { display: inline-block; width: 14px; height: 3px; margin-right: -8px; } .mcs-le { background: var(--tm-blue); } .mcs-lf { background: var(--tm-up); }
@@ -1728,8 +1741,10 @@ tr.tm-warn td:first-child { color: var(--tm-dn); }
 .mcs-pfsep { display: inline-block; width: 10px; }
 .mcs-pfbtn { background: var(--tm-bg2); color: var(--tm-hi); border: 1px solid var(--tm-line); padding: 6px 10px; font: inherit; cursor: pointer; }
 .mcs-pft { overflow-x: auto; margin: 8px 0 10px; }
-.mcs-pft select { background: var(--tm-bg2); color: var(--tm-hi); border: 1px solid var(--tm-line); padding: 3px 4px; font: inherit; max-width: 46vw; }
-.mcs-pft input { width: 52px; background: var(--tm-bg2); color: var(--tm-hi); border: 1px solid var(--tm-line); padding: 3px 4px; font: inherit; text-align: right; }
+.mcs-pft select { background: var(--tm-bg2); color: var(--tm-hi); border: 1px solid var(--tm-line); padding: 3px 4px; font: inherit; max-width: min(46vw, 150px); }
+.mcs-pft .tm-t td, .mcs-pft .tm-t th { padding-left: 5px; padding-right: 5px; }
+.mcs-pft .tm-t td:first-child { white-space: normal; min-width: 92px; }
+.mcs-pft input { width: 42px; background: var(--tm-bg2); color: var(--tm-hi); border: 1px solid var(--tm-line); padding: 3px 4px; font: inherit; text-align: right; }
 .mcs-note { color: var(--tm-mut); font-size: 10.5px; margin-top: 8px; line-height: 1.4; }
 
 /* Tri des comptes (tiroir) */

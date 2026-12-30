@@ -5,7 +5,7 @@
 const SPEEDS = [4, 15, 45]; // jours simulés par seconde
 
 export function createMcSim({ t, esc }) {
-  const S = { pf: null, pfOpen: false, pfH: 2, pfMode: 'p', pfSel: null, list: null, cur: null, data: {}, path: -1, day: 0, speed: 1, playing: false, raf: 0, last: 0, el: null, model: null, err: false };
+  const S = { pf: null, pfOpen: false, pfH: 1, pfMode: 'p', pfSel: null, list: null, cur: null, data: {}, path: -1, day: 0, speed: 1, playing: false, raf: 0, last: 0, el: null, model: null, err: false };
   const fmt = (v) => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
   const sgn = (v) => (v > 0 ? '+' : '') + fmt(v);
   const cl = (v) => (v > 0 ? 'mcs-up' : v < 0 ? 'mcs-dn' : '');
@@ -15,6 +15,7 @@ export function createMcSim({ t, esc }) {
     S.loadingList = true;
     fetch('/data/mc/index.json').then((r) => r.json()).then((j) => { S.list = j.accounts; if (!S.cur) S.cur = S.list[0]?.id; loadAcct(S.cur); })
       .catch(() => { S.err = true; paint(); });
+    fetch('/data/mc/years.json').then((r) => r.json()).then((j) => { S.yrs = j; const b = S.el?.querySelector('[data-mcyrs]'); if (b) b.innerHTML = yearsHTML(); }).catch(() => {});
   }
   function loadAcct(id) {
     if (!id) return;
@@ -35,6 +36,9 @@ export function createMcSim({ t, esc }) {
         const [, , m, s, side, gain, bal, ph] = e;
         seg?.pts.push([day, bal]);
         trades.push({ day, m: d.M[m], s: d.S[s], side, gain, bal, ph, no: seg?.no });
+      } else if (k === 'Q') { // défi en 2 étapes : étape 1 réussie, l'étape 2 repart du capital de départ
+        marks.push({ k, day, bal: seg?.pts.at(-1)[1] });
+        seg = { ph: 'e', no: nb, step: 2, pts: [[day, d.cap]] }; segs.push(seg);
       } else if (k === 'P' || k === 'F' || k === 'X') {
         if (k === 'P') np++; else if (k === 'F') nf++;
         marks.push({ k, day, bal: seg?.pts.at(-1)[1], why: e[2] });
@@ -65,7 +69,7 @@ export function createMcSim({ t, esc }) {
     { firm: 'Alpha Futures', max: 3, def: 'alphas', n: 0, warn: true }, // 0 par défaut : bots interdits officiellement
     { firm: 'Bulenox', max: 11, def: 'bulenox1', n: 3 },
     { firm: 'MyFundedFutures', max: 1, def: 'mffuu1', n: 1 },
-    { firm: 'FTMO', max: 4, def: 'ftmo1', n: 0 }, // version par défaut : 100K 1 trade/jour (24/12/2026) ; 0 par défaut : CFD, 12 stratégies sur 37 sans historique dans la simulation ; 400K max par trader
+    { firm: 'FTMO', max: 4, maxOf: { blitz: 2 }, def: 'blitz', n: 1 }, // 400K max par trader : 2 comptes Blitz 200K (30/12/2026) ou 4 comptes 100K
     { firm: 'The5ers', max: 5, def: 'the5ers1', n: 0 }, // 26/12/2026 ; 0 par défaut : CFD ; copie entre ses comptes permise jusqu'à 500K au total (source tierce)
   ];
   function loadPf() {
@@ -73,17 +77,20 @@ export function createMcSim({ t, esc }) {
     S.pfLoading = true;
     fetch('/data/mc/portfolio.json').then((r) => r.json()).then((j) => { S.pf = j; paint(); }).catch(() => { S.pfErr = true; paint(); });
   }
+  const pfMax = (f, id) => f.maxOf?.[id] ?? f.max;
+  // S.pfH : 1 = vraies années 2016–2024 (n1, vrai moteur du bot, aucune n'a servi à choisir les stratégies) ; 2 et 0 = journées déc. 2024 – nov. 2026 tirées au hasard
   function pfCalc() {
-    const P = S.pf, h = S.pfH, rows = [];
+    const P = S.pf, h = S.pfH, old = h === 1, rows = [];
     let cost = 0, nAcc = 0;
-    const sum = new Array(P.paths).fill(0);
+    const sum = new Array(old ? P.oldN : P.paths).fill(0);
     for (const f of PF_FIRMS) {
       const sel = S.pfSel[f.firm];
       const a = P.accounts.find((x) => x.id === sel.id);
       if (!a || !sel.n) continue;
       // frais d'activation réels de la firme × activations moyennes / an (les parcours prudents p0/p2 avaient déjà − actFeeOld par activation)
-      const pru = S.pfMode === 'p', b = h === 2 ? a.b2 : a.b0, act = (h === 2 ? a.c2 : a.c0) ?? 0, fee = a.act ?? S.pf.actFee ?? 150;
-      const pp = pru ? (h === 2 ? a.p2 : a.p0) : null, nn = h === 2 ? a.n2 : a.n0;
+      if (old && !a.n1) { rows.push({ f, a, n: sel.n, none: true }); continue; } // or, euro… : pas d'historique long
+      const pru = S.pfMode === 'p' && !old, b = old ? a.b1 : h === 2 ? a.b2 : a.b0, act = (old ? a.c1 : h === 2 ? a.c2 : a.c0) ?? 0, fee = a.act ?? S.pf.actFee ?? 150;
+      const pp = pru ? (h === 2 ? a.p2 : a.p0) : null, nn = old ? a.n1 : h === 2 ? a.n2 : a.n0;
       const nets = pp ? pp.map((v) => v + ((S.pf.actFeeOld ?? 150) - fee) * act) : nn.map((v) => v - fee * act);
       for (let k = 0; k < sum.length; k++) sum[k] += sel.n * nets[k];
       const srt = [...nets].sort((x, y) => x - y);
@@ -108,22 +115,40 @@ export function createMcSim({ t, esc }) {
     if (S.pfErr) return `<div class="mcs-pf">${head}<p class="tm-empty">${esc(t('mc.err'))}</p></div>`;
     if (!S.pf) { loadPf(); return `<div class="mcs-pf">${head}<p class="tm-empty">${esc(t('mc.loading'))}</p></div>`; }
     S.pfSel ??= Object.fromEntries(PF_FIRMS.map((f) => [f.firm, { id: f.def, n: f.n }]));
-    const R = pfCalc();
+    const R = pfCalc(), old = S.pfH === 1;
     const lines = PF_FIRMS.map((f) => {
       const sel = S.pfSel[f.firm], opts = S.pf.accounts.filter((a) => a.firm === f.firm).map((a) => `<option value="${esc(a.id)}"${a.id === sel.id ? ' selected' : ''}>${esc(a.label)}</option>`).join('');
-      const r = R.rows.find((x) => x.f === f);
+      const r = R.rows.find((x) => x.f === f && !x.none), none = R.rows.some((x) => x.f === f && x.none), mx = pfMax(f, sel.id);
       return `<tr><td><b>${esc(f.firm)}</b>${f.warn ? ` <span title="${esc(t('mc.apexBots', { f: f.firm }))}">⚠️ ${esc(t('mc.botsBan'))}</span>` : ''}</td><td><select data-pfacct="${esc(f.firm)}">${opts}</select></td>
-        <td class="r"><input type="number" min="0" max="${f.max}" step="1" value="${sel.n}" data-pfn="${esc(f.firm)}" aria-label="${esc(t('mc.pfN'))}"> <small>/ ${f.max}</small></td>
-        <td class="r ${r ? cl(r.med) : ''}">${r ? fmt(r.med) : '—'}</td><td class="r">${r ? fmt(-r.cost) : '—'}</td></tr>`;
+        <td class="r"><input type="number" min="0" max="${mx}" step="1" value="${sel.n}" data-pfn="${esc(f.firm)}" aria-label="${esc(t('mc.pfN'))}"> <small>/ ${mx}</small></td>
+        <td class="r ${r ? cl(r.med) : ''}"${none ? ` title="${esc(t('mc.pfNoOld'))}"` : ''}>${r ? fmt(r.med) : none ? esc(t('mc.pfNoOldS')) : '—'}</td><td class="r">${r ? fmt(-r.cost) : '—'}</td></tr>`;
     }).join('');
-    const tiles = [[t('mc.pfAcc'), String(R.nAcc), ''], [t('mc.med'), fmt(R.med), cl(R.med)], [t('mc.p10'), fmt(R.p10), cl(R.p10)], [t('mc.pfP01'), fmt(R.p01), cl(R.p01)], [t('mc.p90'), fmt(R.p90), cl(R.p90)], [t('mc.pos'), `${R.pos} %`, ''], [S.pfMode === 'p' ? t('mc.pfCostP') : t('mc.pfCost'), fmt(-R.cost), 'mcs-dn']]
+    const tiles = [[t('mc.pfAcc'), String(R.nAcc), ''], [t('mc.med'), fmt(R.med), cl(R.med)], [t('mc.p10'), fmt(R.p10), cl(R.p10)], [t('mc.pfP01'), fmt(R.p01), cl(R.p01)], [t('mc.p90'), fmt(R.p90), cl(R.p90)], [t('mc.pos'), `${R.pos} %`, ''], [S.pfMode === 'p' && !old ? t('mc.pfCostP') : t('mc.pfCost'), fmt(-R.cost), 'mcs-dn']]
       .map(([k, v, c]) => `<div class="mcs-tile"><span>${esc(k)}</span><b class="${c}">${esc(v)}</b></div>`).join('');
-    const half = [[2, t('mc.pfH2')], [0, t('mc.pfH0')]].map(([v, l]) => `<button type="button" class="tm-grp" data-pfh="${v}" aria-pressed="${S.pfH === v}">${esc(l)}</button>`).join('')
-      + '<span class="mcs-pfsep"></span>' + [['p', t('mc.pfPru')], ['o', t('mc.pfOpt')]].map(([v, l]) => `<button type="button" class="tm-grp" data-pfm="${v}" aria-pressed="${S.pfMode === v}">${esc(l)}</button>`).join('');
-    return `<div class="mcs-pf">${head}<p class="mcs-note">${esc(t('mc.pfIntro'))}</p><div class="bx-per">${half}</div>
+    const half = [[1, t('mc.pfH1')], [2, t('mc.pfH2')], [0, t('mc.pfH0')]].map(([v, l]) => `<button type="button" class="tm-grp" data-pfh="${v}" aria-pressed="${S.pfH === v}">${esc(l)}</button>`).join('')
+      + (old ? '' : '<span class="mcs-pfsep"></span>' + [['p', t('mc.pfPru')], ['o', t('mc.pfOpt')]].map(([v, l]) => `<button type="button" class="tm-grp" data-pfm="${v}" aria-pressed="${S.pfMode === v}">${esc(l)}</button>`).join(''));
+    return `<div class="mcs-pf">${head}<p class="mcs-note">${esc(t('mc.pfIntro'))}</p><div class="bx-per">${half}</div>${old ? '' : `<p class="mcs-warn">⚠️ ${esc(t('mc.pfWarn'))}</p>`}
       <div class="mcs-pft"><table class="tm-t"><thead><tr><th>${esc(t('mc.pfFirm'))}</th><th>${esc(t('mc.pfVer'))}</th><th class="r">${esc(t('mc.pfN'))}</th><th class="r">${esc(t('mc.pfMed'))}</th><th class="r">${esc(t('mc.pfEv'))}</th></tr></thead><tbody>${lines}</tbody></table></div>
       <div class="mcs-tiles">${tiles}</div><div class="mcs-hist"><div class="mcs-cap">${esc(t('mc.pfHist'))}</div>${pfHist(R.sum)}</div>
-      <p class="mcs-note">${esc(t(S.pfMode === 'p' ? 'mc.pfNoteP' : 'mc.pfNoteO', { f: S.pf.actFee ?? 150 }))} ${esc(t('mc.pfNote', { g: S.pf.gen, m: S.pf.paths }))}</p></div>`;
+      <p class="mcs-note">${esc(t(old ? 'mc.pfNoteOld' : S.pfMode === 'p' ? 'mc.pfNoteP' : 'mc.pfNoteO', { f: S.pf.actFee ?? 150, n: S.pf.oldN }))} ${esc(t('mc.pfNote', { g: S.pf.gen, m: old ? S.pf.oldN : S.pf.paths }))}</p></div>`;
+  }
+
+  /* ---------- Année par année (data/mc/years.json) : gain net médian de chaque année, journées réelles dans un ordre mélangé, vrai moteur du bot ---------- */
+  function yearsHTML() {
+    const y = S.yrs?.accounts?.[S.cur];
+    if (!S.yrs || !S.cur) return '';
+    if (!y) return `<p class="mcs-warn">⚠️ ${esc(t('mc.yrNone'))}</p>`;
+    const L = Object.entries(y.years).map(([k, v]) => ({ k, fit: y.fit?.includes(Number(k)), ...v }));
+    const up = Math.max(1, ...L.map((e) => e.med)), dn = Math.max(0, ...L.map((e) => -e.med)), H = 92, hu = Math.round((H * up) / (up + dn)), hd = H - hu;
+    const k = (v) => { const r = Math.round(v / 1000); return r < 0 ? `−${-r}` : String(r); };
+    const cols = L.map((e) => {
+      const h = Math.max(1, Math.round((H * Math.abs(e.med)) / (up + dn))), neg = e.med < 0;
+      const tip = `${e.k} : ${t('mc.yrTip', { m: fmt(e.med), a: fmt(e.p10), b: fmt(e.p90), p: e.pos })}${e.fit ? ` · ${t('mc.yrFit')}` : ''}`;
+      return `<button type="button" class="mcs-yr${neg ? ' mcs-yneg' : ''}${e.fit ? ' mcs-yfit' : ''}" data-mcyr title="${esc(tip)}" aria-label="${esc(tip)}"><span class="mcs-yu" style="height:${hu + 15}px">${neg ? '' : `<b>${k(e.med)}</b><i style="height:${h}px"></i>`}</span><span class="mcs-yd" style="height:${hd + (dn ? 14 : 0)}px">${neg ? `<i style="height:${h}px"></i><b>${k(e.med)}</b>` : ''}</span><span class="mcs-yl">${e.k.slice(2)}</span></button>`;
+    }).join('');
+    const msg = y.blind ? `<p class="mcs-note">${esc(t('mc.yrBlind'))}</p>` : `<p class="mcs-warn">⚠️ ${esc(t('mc.yrWarn', { m: fmt(y.old.moy), p: y.old.pos }))}</p>`;
+    const fit = L.some((e) => e.fit) ? `<span class="mcs-yk"><i class="mcs-ykf"></i>${esc(t('mc.yrFit'))}</span>` : '';
+    return `${msg}<div class="mcs-cap">${esc(t('mc.yrT'))} ${fit}</div><div class="mcs-yrs">${cols}</div><p class="mcs-ytip" data-mcyrtip aria-live="polite"></p><p class="mcs-note">${esc(t('mc.yrNote', { n: y.draws || S.yrs.draws }))}${y.miss?.length ? ` ${esc(t('mc.yrMiss', { n: y.miss.length, m: y.nStrat }))}` : ''}</p>`;
   }
 
   /* ---------- affichage ---------- */
@@ -144,9 +169,10 @@ export function createMcSim({ t, esc }) {
       [t('mc.first'), `${st.firstPass} %`, ''], [t('mc.passDays'), Number.isFinite(st.passDays) ? t('mc.days', { n: st.passDays }) : '—', ''], [t('mc.pays'), String(st.nPay), ''], ...(st.payP != null ? [[t('mc.payP'), `${st.payP} %`, st.payP >= 40 ? 'mcs-up' : st.payP < 25 ? 'mcs-dn' : ''], [t('mc.payDays'), t('mc.days', { n: st.payDays }), '']] : []), [t('mc.bought'), `${st.bought} × ${fmt(d.price)}`, ''], ...(st.actN != null ? [[t('mc.act'), d.act ? `${st.actN} × ${fmt(d.act)}` : t('mc.actNone'), '']] : [])]
       .map(([k, v, c]) => `<div class="mcs-tile"><span>${esc(k)}</span><b class="${c}">${esc(v)}</b></div>`).join('');
     return `${head}${apex}<div class="mcs-tiles">${tiles}</div>
+      <div data-mcyrs>${yearsHTML()}</div>
       <div class="mcs-hist">${histSVG(d)}</div>
       <div class="mcs-stage" data-mcstage>${S.path < 0 ? `<p class="mcs-hint">${esc(t('mc.hint', { n: d.paths.length, m: st.paths }))}</p>` : ''}</div>
-      <p class="mcs-note">${esc(t('mc.note', { n: d.paths.length, m: st.paths, g: d.gen }))}</p>${pfHTML()}`;
+      <p class="mcs-note">${esc(t(d.real ? 'mc.noteReal' : 'mc.note', { n: d.paths.length, m: st.paths, g: d.gen }))}</p>${pfHTML()}`;
   }
 
   function histSVG(d) {
@@ -167,12 +193,12 @@ export function createMcSim({ t, esc }) {
     const d = S.data[S.cur], M = S.model;
     const ctrl = `<div class="mcs-ctrl"><button type="button" data-mcplay>${S.playing ? '⏸' : '▶'}</button>
       ${SPEEDS.map((v, i) => `<button type="button" data-mcspd="${i}" aria-pressed="${S.speed === i}">×${[1, 4, 12][i]}</button>`).join('')}
-      <button type="button" data-mcend>⏭ ${esc(t('mc.end'))}</button><span class="mcs-pno">${esc(t('mc.pathNo', { i: S.path + 1, n: d.paths.length }))}</span></div>`;
+      <button type="button" data-mcend>⏭ ${esc(t('mc.end'))}</button><span class="mcs-pno">${esc(t('mc.pathNo', { i: S.path + 1, n: d.paths.length }))}${d.paths[S.path]?.from ? ` · ${esc(t('mc.from', { d: new Date(`${d.paths[S.path].from}T12:00:00Z`).toLocaleDateString(document.documentElement.lang || 'fr') }))}` : ''}</span></div>`;
     const months = Array.from({ length: 13 }, (_, i) => { const x = xOf(d, (i * d.days) / 12); return `<line x1="${x}" x2="${x}" y1="6" y2="${H1 - 14}" class="mcs-gv"/>${i < 12 ? `<text x="${x + 2}" y="${H1 - 3}" class="mcs-ax">${esc(t('mc.mo', { m: i + 1 }))}</text>` : ''}`; }).join('');
     return `${ctrl}<div class="mcs-banner" data-mcban></div>
       <svg class="mcs-svg" viewBox="0 0 ${W} ${H1}" role="img" aria-label="${esc(t('mc.balT'))}"><text x="${PADL}" y="7" class="mcs-ax mcs-ttl" dy="0">${esc(t('mc.balT'))}</text><g data-mcgrid></g>${months}<g data-mcsegs></g><g data-mcmarks></g><line data-mccur x1="0" x2="0" y1="6" y2="${H1 - 14}" class="mcs-cur"/></svg>
       <svg class="mcs-svg" viewBox="0 0 ${W} ${H2}" role="img" aria-label="${esc(t('mc.netT'))}"><text x="${PADL}" y="7" class="mcs-ax mcs-ttl">${esc(t('mc.netT'))}</text><g data-mcngrid></g><path data-mcnet class="mcs-net" d=""/></svg>
-      <div class="mcs-legend"><i class="mcs-le"></i>${esc(t('mc.lgE'))} <i class="mcs-lf"></i>${esc(t('mc.lgF'))} <span>✓ ${esc(t('mc.lgP'))}</span> <span>✗ ${esc(t('mc.lgX'))}</span> <span>💸 ${esc(t('mc.lgW'))}</span> <span>☠ ${esc(t('mc.lgL'))}</span></div>
+      <div class="mcs-legend"><i class="mcs-le"></i>${esc(t('mc.lgE'))} <i class="mcs-lf"></i>${esc(t('mc.lgF'))} ${d.steps === 2 ? `<span>½ ${esc(t('mc.lgQ'))}</span> ` : ''}<span>✓ ${esc(t('mc.lgP'))}</span> <span>✗ ${esc(t('mc.lgX'))}</span> <span>💸 ${esc(t('mc.lgW'))}</span> <span>☠ ${esc(t('mc.lgL'))}</span></div>
       <div class="mcs-counts" data-mccount></div>
       <div class="mcs-trades"><table><thead><tr><th>${esc(t('mc.thDay'))}</th><th>${esc(t('mc.thPh'))}</th><th>${esc(t('mc.thMk'))}</th><th>${esc(t('mc.thSt'))}</th><th>${esc(t('mc.thSide'))}</th><th>${esc(t('mc.thRes'))}</th><th>${esc(t('mc.thBal'))}</th></tr></thead><tbody data-mclog></tbody></table></div>`;
   }
@@ -183,7 +209,7 @@ export function createMcSim({ t, esc }) {
     if (!d || !M || !root?.isConnected) return;
     const D = S.day;
     // échelles qui s'élargissent au fil de l'année (la courbe reste lisible au début)
-    let lo = d.cap - (d.maxLoss || 2000) - 200, hi = d.cap + (d.target || 3000) + 200, nlo = 0, nhi = 500;
+    let lo = d.cap - (d.maxLoss || 2000) - 200, hi = d.cap + (d.target || 3000) * 1.12 + 200, nlo = 0, nhi = 500;
     for (const s of M.segs) for (const [x, b] of s.pts) { if (x > D) break; if (b < lo) lo = b; if (b > hi) hi = b; }
     for (const [x, v] of M.net) { if (x > D) break; if (v < nlo) nlo = v; if (v > nhi) nhi = v; }
     const yb = (b) => 10 + (H1 - 24) * (1 - (b - lo) / (hi - lo)), yn = (v) => 10 + (H2 - 20) * (1 - (v - nlo) / (nhi - nlo));
@@ -191,7 +217,7 @@ export function createMcSim({ t, esc }) {
     if (gk !== S.gk) {
       S.gk = gk;
       const k = (v) => `${(v / 1000).toFixed(Math.abs(v) < 10000 && v % 1000 ? 1 : 0)}k`;
-      root.querySelector('[data-mcgrid]').innerHTML = [[d.cap - (d.maxLoss || 2000), 0], [d.cap, 1], [d.cap + (d.target || 3000), 0], [hi, 2]].filter(([b], i) => i < 3 || b > d.cap + (d.target || 3000) + (hi - lo) * 0.12)
+      root.querySelector('[data-mcgrid]').innerHTML = [[d.cap - (d.maxLoss || 2000), 0], [d.cap, 1], [d.cap + (d.target || 3000), 0], [hi, 2], ...(d.target2 && d.target2 > (hi - lo) * 0.06 ? [[d.cap + d.target2, 0]] : [])].filter(([b], i) => i !== 3 || b > d.cap + (d.target || 3000) + (hi - lo) * 0.12)
         .map(([b, z]) => `<line x1="${PADL}" x2="${W - PADR}" y1="${yb(b)}" y2="${yb(b)}" class="mcs-g${z === 1 ? ' mcs-g0' : ''}"/><text x="${PADL - 4}" y="${yb(b) + 3}" text-anchor="end" class="mcs-ax">${k(b)}</text>`).join('');
       root.querySelector('[data-mcngrid]').innerHTML = [[0, 1], [nhi, 0], ...(nlo < 0 ? [[nlo, 0]] : [])]
         .map(([v, z]) => `<line x1="${PADL}" x2="${W - PADR}" y1="${yn(v)}" y2="${yn(v)}" class="mcs-g${z ? ' mcs-g0' : ''}"/><text x="${PADL - 4}" y="${yn(v) + 3}" text-anchor="end" class="mcs-ax">${v ? k(v) : '0'}</text>`).join('');
@@ -200,8 +226,8 @@ export function createMcSim({ t, esc }) {
       const pts = s.pts.filter(([x]) => x <= D);
       return `<path class="${s.ph === 'e' ? 'mcs-se' : 'mcs-sf'}" d="${pts.map(([x, b], i) => `${i ? 'L' : 'M'}${xOf(d, x).toFixed(1)},${yb(b).toFixed(1)}`).join('')}"/>`;
     }).join('');
-    const ic = { P: '✓', F: '✗', W: '💸', L: '☠' };
-    const marks = M.marks.filter((m) => m.day <= D && ic[m.k]).map((m) => `<text x="${xOf(d, m.day).toFixed(1)}" y="${(yb(m.bal ?? d.cap) - 6).toFixed(1)}" text-anchor="middle" class="mcs-mk mcs-mk-${m.k}">${ic[m.k]}</text>`).join('');
+    const ic = { P: '✓', Q: '½', F: '✗', W: '💸', L: '☠' };
+    const marks = M.marks.filter((m) => m.day <= D && ic[m.k]).map((m) => `<text x="${xOf(d, m.day).toFixed(1)}" y="${Math.max(17, yb(m.bal ?? d.cap) - 6).toFixed(1)}" text-anchor="middle" class="mcs-mk mcs-mk-${m.k}">${ic[m.k]}</text>`).join('');
     root.querySelector('[data-mcsegs]').innerHTML = segs;
     root.querySelector('[data-mcmarks]').innerHTML = marks;
     const cx = xOf(d, Math.min(D, d.days)), cur = root.querySelector('[data-mccur]');
@@ -218,7 +244,7 @@ export function createMcSim({ t, esc }) {
       const bal = segNow.pts.filter(([x]) => x <= D).at(-1)[1];
       const closed = lastEv && ['P', 'F', 'X', 'L'].includes(lastEv.k) && lastEv.day >= segNow.pts[0][0];
       ph = closed ? ({ P: t('mc.phPass'), F: t('mc.phFail'), X: t('mc.phOpen'), L: t('mc.phLost') }[lastEv.k])
-        : `${segNow.ph === 'e' ? t('mc.phE', { n: segNow.no }) : t('mc.phF', { n: segNow.no })} · ${t('mc.bal')} ${fmt(bal)} (${sgn(bal - d.cap)})`;
+        : `${segNow.ph === 'e' ? t('mc.phE', { n: segNow.no }) + (d.steps === 2 ? ` · ${t('bot.p2step', { n: segNow.step || 1 })}` : '') : t('mc.phF', { n: segNow.no })} · ${t('mc.bal')} ${fmt(bal)} (${sgn(bal - d.cap)})`;
       root.querySelector('[data-mcban]').className = `mcs-banner mcs-ban-${closed ? lastEv.k : segNow.ph}`;
     }
     root.querySelector('[data-mcban]').textContent = `${t('mc.day', { d: Math.min(Math.floor(D), d.days) })} · ${ph}`;
@@ -271,6 +297,8 @@ export function createMcSim({ t, esc }) {
   }
 
   function onClick(e) {
+    const yb = e.target.closest('[data-mcyr]');
+    if (yb) { S.el.querySelectorAll('[data-mcyr]').forEach((x) => x.setAttribute('aria-pressed', String(x === yb))); S.el.querySelector('[data-mcyrtip]').textContent = yb.title; return; }
     const pfb = e.target.closest('[data-mcpf],[data-pfh],[data-pfm]');
     if (pfb) { if (pfb.hasAttribute('data-mcpf')) S.pfOpen = !S.pfOpen; else if (pfb.dataset.pfm) S.pfMode = pfb.dataset.pfm; else S.pfH = Number(pfb.dataset.pfh); repaintKeep(); return; }
     const b = e.target.closest('[data-mcrun],[data-mcplay],[data-mcspd],[data-mcend]');
@@ -282,8 +310,8 @@ export function createMcSim({ t, esc }) {
   }
   function onChange(e) {
     const pa = e.target.closest('[data-pfacct]'), pn = e.target.closest('[data-pfn]');
-    if (pa) { S.pfSel[pa.dataset.pfacct].id = pa.value; repaintKeep(); return; }
-    if (pn) { const f = PF_FIRMS.find((x) => x.firm === pn.dataset.pfn); S.pfSel[f.firm].n = Math.max(0, Math.min(f.max, Math.round(Number(pn.value) || 0))); repaintKeep(); return; }
+    if (pa) { const f = PF_FIRMS.find((x) => x.firm === pa.dataset.pfacct), sel = S.pfSel[f.firm]; sel.id = pa.value; sel.n = Math.min(sel.n, pfMax(f, sel.id)); repaintKeep(); return; }
+    if (pn) { const f = PF_FIRMS.find((x) => x.firm === pn.dataset.pfn), sel = S.pfSel[f.firm]; sel.n = Math.max(0, Math.min(pfMax(f, sel.id), Math.round(Number(pn.value) || 0))); repaintKeep(); return; }
     const s = e.target.closest('[data-mcacct]');
     if (!s) return;
     S.playing = false; S.cur = s.value; S.path = -1; S.model = null; loadAcct(S.cur);
