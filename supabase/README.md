@@ -36,3 +36,4 @@ Cinq agents (Claude, Anthropic) tradent chacun un compte de démonstration (`mar
   générée par le bot ; empreinte SHA-256 enregistrée au 1er envoi, ensuite seule cette clé peut écrire). Emplacements
   `main` (le bot) et `test`. Remise à zéro : supprimer la ligne de l'emplacement.
 - Déploiement : `supabase functions deploy bot --no-verify-jwt`.
+- `functions/suivi/` : lecture seule des positions ouvertes d'un seul compte simulé (`GET ?acct=blitz`, environ 1 Ko au lieu des 270 Ko de `bot?action=get`), lue par le programme MT5 démo (dépôt `idk`, dossier `mt5-demo`). Mêmes données déjà publiques. Déploiement : `supabase functions deploy suivi --no-verify-jwt`.
