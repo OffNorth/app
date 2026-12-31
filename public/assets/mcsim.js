@@ -9,6 +9,7 @@ export function createMcSim({ t, esc }) {
   const fmt = (v) => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
   const sgn = (v) => (v > 0 ? '+' : '') + fmt(v);
   const cl = (v) => (v > 0 ? 'mcs-up' : v < 0 ? 'mcs-dn' : '');
+  const num = (v) => v.toLocaleString(document.documentElement.lang || 'fr');
 
   function loadList() {
     if (S.list || S.loadingList) return;
@@ -48,7 +49,7 @@ export function createMcSim({ t, esc }) {
         const b = (seg?.pts.at(-1)[1] ?? d.cap) - e[2];
         seg?.pts.push([day, b]);
         marks.push({ k, day, v: e[2], mine: e[3], bal: b });
-      } else if (k === 'L') { nl++; marks.push({ k, day, bal: seg?.pts.at(-1)[1], why: e[2] }); }
+      } else if (k === 'L' || k === 'Z') { if (k === 'L') nl++; marks.push({ k, day, bal: seg?.pts.at(-1)[1], why: e[2] }); } // Z : le plan s'arrête (maximum retiré)
     }
     net.push([d.days, n]);
     let lo = d.cap, hi = d.cap;
@@ -139,16 +140,25 @@ export function createMcSim({ t, esc }) {
     if (!S.yrs || !S.cur) return '';
     if (!y) return `<p class="mcs-warn">⚠️ ${esc(t('mc.yrNone'))}</p>`;
     const L = Object.entries(y.years).map(([k, v]) => ({ k, fit: y.fit?.includes(Number(k)), ...v }));
-    const up = Math.max(1, ...L.map((e) => e.med)), dn = Math.max(0, ...L.map((e) => -e.med)), H = 92, hu = Math.round((H * up) / (up + dn)), hd = H - hu;
-    const k = (v) => { const r = Math.round(v / 1000); return r < 0 ? `−${-r}` : String(r); };
-    const cols = L.map((e) => {
-      const h = Math.max(1, Math.round((H * Math.abs(e.med)) / (up + dn))), neg = e.med < 0;
-      const tip = `${e.k} : ${t('mc.yrTip', { m: fmt(e.med), a: fmt(e.p10), b: fmt(e.p90), p: e.pos })}${e.fit ? ` · ${t('mc.yrFit')}` : ''}`;
-      return `<button type="button" class="mcs-yr${neg ? ' mcs-yneg' : ''}${e.fit ? ' mcs-yfit' : ''}" data-mcyr title="${esc(tip)}" aria-label="${esc(tip)}"><span class="mcs-yu" style="height:${hu + 15}px">${neg ? '' : `<b>${k(e.med)}</b><i style="height:${h}px"></i>`}</span><span class="mcs-yd" style="height:${hd + (dn ? 14 : 0)}px">${neg ? `<i style="height:${h}px"></i><b>${k(e.med)}</b>` : ''}</span><span class="mcs-yl">${e.k.slice(2)}</span></button>`;
-    }).join('');
-    const msg = y.blind ? `<p class="mcs-note">${esc(t('mc.yrBlind'))}</p>` : `<p class="mcs-warn">⚠️ ${esc(t('mc.yrWarn', { m: fmt(y.old.moy), p: y.old.pos }))}</p>`;
+    const tip = (e) => `${e.k} : ${t('mc.yrTip', { m: fmt(e.med), a: fmt(e.p10), b: fmt(e.p90), p: e.pos })}${e.fit ? ` · ${t('mc.yrFit')}` : ''}`;
+    const msg = y.blind ? `<p class="mcs-note">${esc(t(y.txt ? `mc.yr${y.txt}` : 'mc.yrBlind'))}</p>` : `<p class="mcs-warn">⚠️ ${esc(t('mc.yrWarn', { m: fmt(y.old.moy), p: y.old.pos }))}</p>`;
     const fit = L.some((e) => e.fit) ? `<span class="mcs-yk"><i class="mcs-ykf"></i>${esc(t('mc.yrFit'))}</span>` : '';
-    return `${msg}<div class="mcs-cap">${esc(t('mc.yrT'))} ${fit}</div><div class="mcs-yrs">${cols}</div><p class="mcs-ytip" data-mcyrtip aria-live="polite"></p><p class="mcs-note">${esc(t('mc.yrNote', { n: y.draws || S.yrs.draws }))}${y.miss?.length ? ` ${esc(t('mc.yrMiss', { n: y.miss.length, m: y.nStrat }))}` : ''}</p>`;
+    return `${msg}<div class="mcs-cap">${esc(t('mc.yrT'))} ${fit}</div>${yearBars(L, tip)}<p class="mcs-note">${esc(t(y.txt ? `mc.yrNote${y.txt}` : 'mc.yrNote', { n: num(y.draws || S.yrs.draws) }))}${y.miss?.length ? ` ${esc(t('mc.yrMiss', { n: y.miss.length, m: y.nStrat }))}` : ''}</p>${y.reel ? reelHTML(y.reel) : ''}`;
+  }
+  // Une barre par année (valeur au-dessus ou au-dessous de zéro, en milliers de $ ; une décimale quand tout est petit)
+  function yearBars(L, tip) {
+    const up = Math.max(1, ...L.map((e) => e.med)), dn = Math.max(0, ...L.map((e) => -e.med)), H = 92, hu = Math.round((H * up) / (up + dn)), hd = H - hu, small = Math.max(up, dn) < 10000;
+    const k = (v) => { const a = Math.abs(v), r = small || a < 1000 ? Math.round(a / 100) / 10 : Math.round(a / 1000); return `${v < 0 && r ? '−' : ''}${num(r)}`; };
+    const cols = L.map((e) => {
+      const h = Math.max(1, Math.round((H * Math.abs(e.med)) / (up + dn))), neg = e.med < 0, s = tip(e);
+      return `<button type="button" class="mcs-yr${neg ? ' mcs-yneg' : ''}${e.fit ? ' mcs-yfit' : ''}" data-mcyr title="${esc(s)}" aria-label="${esc(s)}"><span class="mcs-yu" style="height:${hu + 15}px">${neg ? '' : `<b>${k(e.med)}</b><i style="height:${h}px"></i>`}</span><span class="mcs-yd" style="height:${hd + (dn ? 14 : 0)}px">${neg ? `<i style="height:${h}px"></i><b>${k(e.med)}</b>` : ''}</span><span class="mcs-yl">${e.k.slice(2)}</span></button>`;
+    }).join('');
+    return `<div data-mcyrbox><div class="mcs-yrs">${cols}</div><p class="mcs-ytip" data-mcyrtip aria-live="polite"></p></div>`;
+  }
+  // Vraies années rejouées dans l'ordre par le code du bot (compte « vote »)
+  function reelHTML(r) {
+    const L = Object.entries(r).map(([k, med]) => ({ k, med, fit: true })), v = L.map((e) => e.med);
+    return `<details class="mcs-reel"><summary>${esc(t('mc.reelT', { p: v.filter((x) => x > 0).length, n: v.length, m: sgn(v.reduce((a, b) => a + b, 0) / v.length) }))}</summary>${yearBars(L, (e) => `${e.k} : ${sgn(e.med)}`)}<p class="mcs-note">${esc(t('mc.reelNote'))}</p></details>`;
   }
 
   /* ---------- affichage ---------- */
@@ -159,20 +169,20 @@ export function createMcSim({ t, esc }) {
     if (S.err) return `<p class="tm-empty">${esc(t('mc.err'))}</p>`;
     if (!S.list) return `<p class="tm-empty">${esc(t('mc.loading'))}</p>`;
     const d = S.data[S.cur];
-    const opts = S.list.map((a) => `<option value="${esc(a.id)}"${a.id === S.cur ? ' selected' : ''}>${esc(a.label)} · ${esc(t('mc.medShort'))} ${fmt(a.med)}</option>`).join('');
+    const opts = S.list.map((a) => `<option value="${esc(a.id)}"${a.id === S.cur ? ' selected' : ''}>${esc(a.label)} · ${esc(t('mc.medShort'))} ${fmt(a.med)}${a.blind ? ` · ${esc(t('mc.blindS'))}` : ''}</option>`).join('');
     const head = `<div class="mcs-top"><label class="mcs-sel">${esc(t('mc.acct'))} <select data-mcacct>${opts}</select></label>
       <button type="button" class="mcs-go" data-mcrun>🎲 ${esc(t('mc.run'))}</button></div>`;
     if (!d) return head + `<p class="tm-empty">${esc(t('mc.loading'))}</p>`;
     const bf = S.list.find((a) => a.id === S.cur)?.firm, apex = bf === 'Apex' || bf === 'Alpha Futures' ? `<p class="mcs-warn">⚠️ ${esc(t('mc.apexBots', { f: bf }))}</p>` : '';
     const st = d.stats;
-    const tiles = [[t('mc.med'), fmt(st.med), cl(st.med)], [t('mc.p10'), fmt(st.p10), cl(st.p10)], [t('mc.p90'), fmt(st.p90), cl(st.p90)], [t('mc.pos'), `${st.pos} %`, ''],
+    const tiles = [[t('mc.med'), fmt(st.med), cl(st.med)], ...(st.moy != null ? [[t('mc.avg'), fmt(st.moy), cl(st.moy)]] : []), [t('mc.p10'), fmt(st.p10), cl(st.p10)], [t('mc.p90'), fmt(st.p90), cl(st.p90)], [t('mc.pos'), `${st.pos} %`, ''], ...(st.fundP != null ? [[t('mc.fund'), `${st.fundP} %`, '']] : []),
       [t('mc.first'), `${st.firstPass} %`, ''], [t('mc.passDays'), Number.isFinite(st.passDays) ? t('mc.days', { n: st.passDays }) : '—', ''], [t('mc.pays'), String(st.nPay), ''], ...(st.payP != null ? [[t('mc.payP'), `${st.payP} %`, st.payP >= 40 ? 'mcs-up' : st.payP < 25 ? 'mcs-dn' : ''], [t('mc.payDays'), t('mc.days', { n: st.payDays }), '']] : []), [t('mc.bought'), `${st.bought} × ${fmt(d.price)}`, ''], ...(st.actN != null ? [[t('mc.act'), d.act ? `${st.actN} × ${fmt(d.act)}` : t('mc.actNone'), '']] : [])]
       .map(([k, v, c]) => `<div class="mcs-tile"><span>${esc(k)}</span><b class="${c}">${esc(v)}</b></div>`).join('');
     return `${head}${apex}<div class="mcs-tiles">${tiles}</div>
       <div data-mcyrs>${yearsHTML()}</div>
       <div class="mcs-hist">${histSVG(d)}</div>
-      <div class="mcs-stage" data-mcstage>${S.path < 0 ? `<p class="mcs-hint">${esc(t('mc.hint', { n: d.paths.length, m: st.paths }))}</p>` : ''}</div>
-      <p class="mcs-note">${esc(t(d.real ? 'mc.noteReal' : 'mc.note', { n: d.paths.length, m: st.paths, g: d.gen }))}</p>${pfHTML()}`;
+      <div class="mcs-stage" data-mcstage>${S.path < 0 ? `<p class="mcs-hint">${esc(t('mc.hint', { n: d.paths.length, m: num(st.paths) }))}</p>` : ''}</div>
+      <p class="mcs-note">${esc(t(d.note ? `mc.${d.note}` : d.real ? 'mc.noteReal' : 'mc.note', { n: d.paths.length, m: num(st.paths), g: d.gen }))}</p>${pfHTML()}`;
   }
 
   function histSVG(d) {
@@ -185,7 +195,7 @@ export function createMcSim({ t, esc }) {
     const zero = lo < 0 && hi > 0 ? `<line x1="${xv(0)}" x2="${xv(0)}" y1="0" y2="${h - 12}" class="mcs-zero"/>` : '';
     const cur = S.path >= 0 && S.cur ? d.paths[S.path]?.net : null;
     const mk = cur != null ? `<line x1="${xv(Math.max(lo, Math.min(hi, cur)))}" x2="${xv(Math.max(lo, Math.min(hi, cur)))}" y1="0" y2="${h - 12}" class="mcs-curline"/>` : '';
-    return `<div class="mcs-cap">${esc(t('mc.histT', { m: d.stats.paths }))}</div><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(t('mc.histT', { m: d.stats.paths }))}">${bars}${zero}${mk}
+    return `<div class="mcs-cap">${esc(t('mc.histT', { m: num(d.stats.paths) }))}</div><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(t('mc.histT', { m: num(d.stats.paths) }))}">${bars}${zero}${mk}
       <text x="2" y="${h - 1}" class="mcs-ax">${fmt(lo)}</text><text x="${w - 2}" y="${h - 1}" text-anchor="end" class="mcs-ax">${fmt(hi)}</text></svg>`;
   }
 
@@ -198,7 +208,7 @@ export function createMcSim({ t, esc }) {
     return `${ctrl}<div class="mcs-banner" data-mcban></div>
       <svg class="mcs-svg" viewBox="0 0 ${W} ${H1}" role="img" aria-label="${esc(t('mc.balT'))}"><text x="${PADL}" y="7" class="mcs-ax mcs-ttl" dy="0">${esc(t('mc.balT'))}</text><g data-mcgrid></g>${months}<g data-mcsegs></g><g data-mcmarks></g><line data-mccur x1="0" x2="0" y1="6" y2="${H1 - 14}" class="mcs-cur"/></svg>
       <svg class="mcs-svg" viewBox="0 0 ${W} ${H2}" role="img" aria-label="${esc(t('mc.netT'))}"><text x="${PADL}" y="7" class="mcs-ax mcs-ttl">${esc(t('mc.netT'))}</text><g data-mcngrid></g><path data-mcnet class="mcs-net" d=""/></svg>
-      <div class="mcs-legend"><i class="mcs-le"></i>${esc(t('mc.lgE'))} <i class="mcs-lf"></i>${esc(t('mc.lgF'))} ${d.steps === 2 ? `<span>½ ${esc(t('mc.lgQ'))}</span> ` : ''}<span>✓ ${esc(t('mc.lgP'))}</span> <span>✗ ${esc(t('mc.lgX'))}</span> <span>💸 ${esc(t('mc.lgW'))}</span> <span>☠ ${esc(t('mc.lgL'))}</span></div>
+      <div class="mcs-legend"><i class="mcs-le"></i>${esc(t('mc.lgE'))} <i class="mcs-lf"></i>${esc(t('mc.lgF'))} ${d.steps === 2 ? `<span>½ ${esc(t('mc.lgQ'))}</span> ` : ''}<span>✓ ${esc(t('mc.lgP'))}</span> <span>✗ ${esc(t('mc.lgX'))}</span> <span>💸 ${esc(t('mc.lgW'))}</span> <span>☠ ${esc(t('mc.lgL'))}</span>${d.maxEv ? ` <span>🏁 ${esc(t('mc.lgZ'))}</span>` : ''}</div>
       <div class="mcs-counts" data-mccount></div>
       <div class="mcs-trades"><table><thead><tr><th>${esc(t('mc.thDay'))}</th><th>${esc(t('mc.thPh'))}</th><th>${esc(t('mc.thMk'))}</th><th>${esc(t('mc.thSt'))}</th><th>${esc(t('mc.thSide'))}</th><th>${esc(t('mc.thRes'))}</th><th>${esc(t('mc.thBal'))}</th></tr></thead><tbody data-mclog></tbody></table></div>`;
   }
@@ -226,7 +236,7 @@ export function createMcSim({ t, esc }) {
       const pts = s.pts.filter(([x]) => x <= D);
       return `<path class="${s.ph === 'e' ? 'mcs-se' : 'mcs-sf'}" d="${pts.map(([x, b], i) => `${i ? 'L' : 'M'}${xOf(d, x).toFixed(1)},${yb(b).toFixed(1)}`).join('')}"/>`;
     }).join('');
-    const ic = { P: '✓', Q: '½', F: '✗', W: '💸', L: '☠' };
+    const ic = { P: '✓', Q: '½', F: '✗', W: '💸', L: '☠', Z: '🏁' };
     const marks = M.marks.filter((m) => m.day <= D && ic[m.k]).map((m) => `<text x="${xOf(d, m.day).toFixed(1)}" y="${Math.max(17, yb(m.bal ?? d.cap) - 6).toFixed(1)}" text-anchor="middle" class="mcs-mk mcs-mk-${m.k}">${ic[m.k]}</text>`).join('');
     root.querySelector('[data-mcsegs]').innerHTML = segs;
     root.querySelector('[data-mcmarks]').innerHTML = marks;
@@ -242,10 +252,11 @@ export function createMcSim({ t, esc }) {
     let ph = t('mc.phWait');
     if (segNow) {
       const bal = segNow.pts.filter(([x]) => x <= D).at(-1)[1];
-      const closed = lastEv && ['P', 'F', 'X', 'L'].includes(lastEv.k) && lastEv.day >= segNow.pts[0][0];
-      ph = closed ? ({ P: t('mc.phPass'), F: t('mc.phFail'), X: t('mc.phOpen'), L: t('mc.phLost') }[lastEv.k])
+      const closed = lastEv && ['P', 'F', 'X', 'L', 'Z'].includes(lastEv.k) && lastEv.day >= segNow.pts[0][0];
+      const stop = closed && d.maxEv && 'FL'.includes(lastEv.k) && !M.marks.some((m) => m.k === 'B' && m.day > lastEv.day); // plus de rachat (nombre d'évals par an limité)
+      ph = closed ? (stop ? t('mc.phStop') : { P: t('mc.phPass'), F: t('mc.phFail'), X: t('mc.phOpen'), L: t('mc.phLost'), Z: t('mc.phMax') }[lastEv.k])
         : `${segNow.ph === 'e' ? t('mc.phE', { n: segNow.no }) + (d.steps === 2 ? ` · ${t('bot.p2step', { n: segNow.step || 1 })}` : '') : t('mc.phF', { n: segNow.no })} · ${t('mc.bal')} ${fmt(bal)} (${sgn(bal - d.cap)})`;
-      root.querySelector('[data-mcban]').className = `mcs-banner mcs-ban-${closed ? lastEv.k : segNow.ph}`;
+      root.querySelector('[data-mcban]').className = `mcs-banner mcs-ban-${closed ? (lastEv.k === 'Z' ? 'P' : lastEv.k) : segNow.ph}`;
     }
     root.querySelector('[data-mcban]').textContent = `${t('mc.day', { d: Math.min(Math.floor(D), d.days) })} · ${ph}`;
     const c = { nb: 0, np: 0, nf: 0, nw: 0, nl: 0, paid: 0 };
@@ -298,7 +309,7 @@ export function createMcSim({ t, esc }) {
 
   function onClick(e) {
     const yb = e.target.closest('[data-mcyr]');
-    if (yb) { S.el.querySelectorAll('[data-mcyr]').forEach((x) => x.setAttribute('aria-pressed', String(x === yb))); S.el.querySelector('[data-mcyrtip]').textContent = yb.title; return; }
+    if (yb) { S.el.querySelectorAll('[data-mcyr]').forEach((x) => x.setAttribute('aria-pressed', String(x === yb))); S.el.querySelectorAll('[data-mcyrtip]').forEach((x) => { x.textContent = yb.closest('[data-mcyrbox]').contains(x) ? yb.title : ''; }); return; }
     const pfb = e.target.closest('[data-mcpf],[data-pfh],[data-pfm]');
     if (pfb) { if (pfb.hasAttribute('data-mcpf')) S.pfOpen = !S.pfOpen; else if (pfb.dataset.pfm) S.pfMode = pfb.dataset.pfm; else S.pfH = Number(pfb.dataset.pfh); repaintKeep(); return; }
     const b = e.target.closest('[data-mcrun],[data-mcplay],[data-mcspd],[data-mcend]');
@@ -319,6 +330,8 @@ export function createMcSim({ t, esc }) {
 
   return {
     html: () => '<div class="mcs" data-mcs></div>',
+    /** Choisit un compte (bouton « Voir la simulation » de sa carte) ; l'onglet est affiché juste après. */
+    open(id) { S.playing = false; S.cur = id; S.path = -1; S.model = null; if (S.list) loadAcct(id); },
     mount(el) {
       if (!el) return;
       if (S.el !== el) { el.addEventListener('click', onClick); el.addEventListener('change', onChange); }

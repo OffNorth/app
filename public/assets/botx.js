@@ -47,8 +47,10 @@ export function createBotX(h) {
     for (const p of open) { const k = `${grp(p.market)}|${p.side}`; const v = by.get(k) || { g: grp(p.market), side: p.side, n: 0, risk: 0, markets: new Set(), sids: new Set() }; v.n++; v.risk += p.risk || 0; v.markets.add(p.market); v.sids.add(p.sid); by.set(k, v); }
     const stacks = [...by.values()].filter((v) => v.n >= 2).sort((x, y) => y.risk - x.risk);
     const frac = openRisk / margin;
+    // compte « vote » (a.plan) : pas de stop fixe, donc au plus ce qu'il reste avant la limite de perte du jour ou la perte max
+    const most = a.plan && open.length ? Math.max(0, Math.min(margin, (a.balance ?? 0) - (a.dayStopFloor ?? 0))) : null;
     const level = frac >= 0.5 || stacks.some((v) => v.n >= 3) ? 'hi' : frac >= 0.3 || stacks.length ? 'mid' : 'ok';
-    return { a, open, openRisk, margin, dayMargin, frac, stacks, level };
+    return { a, open, openRisk, margin, dayMargin, frac, stacks, level, most };
   }
   function riskBanner() {
     const rows = accts().map(riskOf).filter((r) => r.open.length);
@@ -65,8 +67,8 @@ export function createBotX(h) {
     if (!rows.length) return `<p class="tm-empty">${esc(t('bx.riskNone'))}</p>`;
     const lv = { ok: t('bx.lvOk'), mid: t('bx.lvMid'), hi: t('bx.lvHi') };
     return `<div class="tm-sum">${t('bx.riskNote')}</div><table class="tm-t"><thead><tr><th>${t('bot.acct')}</th><th class="r">${t('bx.pos')}</th><th class="r">${t('bx.openRisk')}</th><th class="r">${t('bx.ofMargin')}</th><th class="r">${t('bx.ofDay')}</th><th>${t('bx.stack')}</th><th></th></tr></thead><tbody>
-      ${rows.sort((p, q) => q.frac - p.frac).map((r) => `<tr><td>${firm(r.a)}${tagOf(r.a) ? ` <em>${esc(tagOf(r.a))}</em>` : ''}</td><td class="r">${r.open.length}</td><td class="r"><b>${usd0(r.openRisk)}</b></td>
-        <td class="r"><span class="bx-bar"><i class="bx-${r.level}" style="width:${Math.min(100, r.frac * 100).toFixed(0)}%"></i></span> ${pct(r.frac)}</td>
+      ${rows.sort((p, q) => q.frac - p.frac).map((r) => `<tr><td>${firm(r.a)}${tagOf(r.a) ? ` <em>${esc(tagOf(r.a))}</em>` : ''}</td><td class="r">${r.open.length}</td><td class="r"${r.most !== null ? ` title="${esc(t('bx.riskMax'))}"` : ''}><b>${r.most !== null ? `≤ ${usd0(r.most)}` : usd0(r.openRisk)}</b></td>
+        <td class="r">${r.most !== null ? '—' : `<span class="bx-bar"><i class="bx-${r.level}" style="width:${Math.min(100, r.frac * 100).toFixed(0)}%"></i></span> ${pct(r.frac)}`}</td>
         <td class="r">${r.dayMargin ? pct(r.openRisk / r.dayMargin) : '—'}</td>
         <td>${r.stacks.length ? r.stacks.map((v) => `${esc([...v.markets].map(code).join('/'))} ${side(v.side)} ×${v.n} (${usd0(v.risk)})`).join(' · ') : '—'}</td>
         <td><span class="bx-pill bx-${r.level}">${esc(lv[r.level])}</span></td></tr>`).join('')}</tbody></table>`;
