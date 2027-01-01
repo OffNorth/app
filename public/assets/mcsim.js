@@ -70,7 +70,7 @@ export function createMcSim({ t, esc }) {
     { firm: 'Alpha Futures', max: 3, def: 'alphas', n: 0, warn: true }, // 0 par défaut : bots interdits officiellement
     { firm: 'Bulenox', max: 11, def: 'bulenox1', n: 3 },
     { firm: 'MyFundedFutures', max: 1, def: 'mffuu1', n: 1 },
-    { firm: 'FTMO', max: 4, maxOf: { blitz: 2 }, def: 'blitz', n: 1 }, // 400K max par trader : 2 comptes Blitz 200K (30/12/2026) ou 4 comptes 100K
+    { firm: 'FTMO', max: 4, maxOf: { blitz: 2, ftmovote: 2, blitzvote: 1 }, def: 'blitz', n: 1 }, // 400K max par trader : 2 comptes 200K (Blitz, Vote, ou un de chaque) ou 4 comptes 100K
     { firm: 'The5ers', max: 5, def: 'the5ers1', n: 0 }, // 26/12/2026 ; 0 par défaut : CFD ; copie entre ses comptes permise jusqu'à 500K au total (source tierce)
   ];
   function loadPf() {
@@ -97,7 +97,7 @@ export function createMcSim({ t, esc }) {
       const srt = [...nets].sort((x, y) => x - y);
       const c1 = sel.n * (b * a.price + act * fee);
       rows.push({ f, a, n: sel.n, med: srt[Math.floor((srt.length - 1) / 2)] * sel.n, cost: c1 });
-      cost += c1; nAcc += sel.n;
+      cost += c1; nAcc += sel.n * (a.k || 1); // a.k : cette ligne regroupe déjà plusieurs comptes
     }
     const srt = [...sum].sort((x, y) => x - y), q = (p) => srt[Math.floor((srt.length - 1) * p)];
     return { rows, cost, nAcc, sum: srt, med: q(0.5), p10: q(0.1), p90: q(0.9), p01: q(0.01), pos: Math.round((100 * srt.filter((v) => v > 0).length) / srt.length) };
@@ -143,7 +143,7 @@ export function createMcSim({ t, esc }) {
     const tip = (e) => `${e.k} : ${t('mc.yrTip', { m: fmt(e.med), a: fmt(e.p10), b: fmt(e.p90), p: e.pos })}${e.fit ? ` · ${t('mc.yrFit')}` : ''}`;
     const msg = y.blind ? `<p class="mcs-note">${esc(t(y.txt ? `mc.yr${y.txt}` : 'mc.yrBlind'))}</p>` : `<p class="mcs-warn">⚠️ ${esc(t('mc.yrWarn', { m: fmt(y.old.moy), p: y.old.pos }))}</p>`;
     const fit = L.some((e) => e.fit) ? `<span class="mcs-yk"><i class="mcs-ykf"></i>${esc(t('mc.yrFit'))}</span>` : '';
-    return `${msg}<div class="mcs-cap">${esc(t('mc.yrT'))} ${fit}</div>${yearBars(L, tip)}<p class="mcs-note">${esc(t(y.txt ? `mc.yrNote${y.txt}` : 'mc.yrNote', { n: num(y.draws || S.yrs.draws) }))}${y.miss?.length ? ` ${esc(t('mc.yrMiss', { n: y.miss.length, m: y.nStrat }))}` : ''}</p>${y.reel ? reelHTML(y.reel) : ''}`;
+    return `${msg}<div class="mcs-cap">${esc(t('mc.yrT'))} ${fit}</div>${yearBars(L, tip)}<p class="mcs-note">${esc(t(y.txt ? 'mc.yrNoteVote' : 'mc.yrNote', { n: num(y.draws || S.yrs.draws) }))}${y.miss?.length ? ` ${esc(t('mc.yrMiss', { n: y.miss.length, m: y.nStrat }))}` : ''}</p>${y.reel ? reelHTML(y.reel) : ''}`;
   }
   // Une barre par année (valeur au-dessus ou au-dessous de zéro, en milliers de $ ; une décimale quand tout est petit)
   function yearBars(L, tip) {
@@ -155,7 +155,7 @@ export function createMcSim({ t, esc }) {
     }).join('');
     return `<div data-mcyrbox><div class="mcs-yrs">${cols}</div><p class="mcs-ytip" data-mcyrtip aria-live="polite"></p></div>`;
   }
-  // Vraies années rejouées dans l'ordre par le code du bot (compte « vote »)
+  // Vraies années rejouées dans l'ordre par le code du bot (comptes « vote »)
   function reelHTML(r) {
     const L = Object.entries(r).map(([k, med]) => ({ k, med, fit: true })), v = L.map((e) => e.med);
     return `<details class="mcs-reel"><summary>${esc(t('mc.reelT', { p: v.filter((x) => x > 0).length, n: v.length, m: sgn(v.reduce((a, b) => a + b, 0) / v.length) }))}</summary>${yearBars(L, (e) => `${e.k} : ${sgn(e.med)}`)}<p class="mcs-note">${esc(t('mc.reelNote'))}</p></details>`;

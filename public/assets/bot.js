@@ -300,7 +300,7 @@ const cssVar = (el, n, d) => (el && getComputedStyle(el).getPropertyValue(n).tri
 export function createBot(ctx) {
   const { t, esc, isNum, ND } = ctx;
   /** Textes envoyés par le bot (anglais ou français) → langue du site. */
-  const R_VOTE = { 'votes changed': 'bot.rVotes', 'no more votes': 'bot.rNoVote', 'end of day': 'bot.rEod', news: 'bot.rNews', 'day target': 'bot.rDayGain', 'daily loss limit': 'bot.rDayLoss', 'max loss': 'bot.rMaxLoss' };
+  const R_VOTE = { 'votes changed': 'bot.rVotes', 'no more votes': 'bot.rNoVote', 'end of day': 'bot.rEod', news: 'bot.rNews', 'day target': 'bot.rDayGain', 'daily loss limit': 'bot.rDayLoss', 'max loss': 'bot.rMaxLoss', 'day stop': 'bot.rDayLoss', target: 'bot.rGoal' };
   function trReason(r) {
     const s = String(r || '').toLowerCase();
     if (!s) return '';
@@ -416,7 +416,7 @@ export function createBot(ctx) {
 
   // Libellé court d'un compte : « Lucid financé », « Lucid journalier », « Lucid intraday » (2 évaluations Lucid)
   // plans d'une même firme (v144) : MFFU Builder / Rapid EOD / Pro, LucidPro / LucidDaily
-  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily', bulenoxu: 'Ultra Prime 💎', topstepu: 'Ultra Prime 💎', apexu: 'Ultra Prime 💎', tradeifyu: 'Ultra Prime 💎', mffuu: 'Builder Ultra Prime 💎', mffuru: 'Rapid EOD Ultra Prime 💎', mffupu: 'Pro Ultra Prime 💎', lucidprou: 'Pro Ultra Prime 💎', luciddailyu: 'Daily Ultra Prime 💎', lucidu: 'Flex Ultra Prime 💎', alphas: 'Standard', bulenox1: '1 trade/jour 1️⃣', topstep1: '1 trade/jour 1️⃣', apexu1: '1 trade/jour 1️⃣', mffuu1: 'Builder 1 trade/jour 1️⃣', lucidprou1: 'Pro 1 trade/jour 1️⃣', luciddailyu1: 'Daily 1 trade/jour 1️⃣', luciddaily1: 'Daily 50K 1 trade/jour 1️⃣', luciddaily150: 'Daily 150K 1 trade/jour 1️⃣', ftmo1: '100K 1 trade/jour 1️⃣', prime26: 'Prime 2026 🧪', prime27: 'Prime 2027 🛡️', blitz: 'Blitz 200K ⚡', lucidvote: 'Daily 50K vote 🗳️', the5ers1: '100K 1 trade/jour 1️⃣', topstepu1: '1 trade/jour 1️⃣', alphas1: 'Standard 1 trade/jour 1️⃣' };
+  const PLAN = { mffu: 'Builder', mffur: 'Rapid EOD', mffup: 'Pro', lucidpro: 'Pro', luciddaily: 'Daily', bulenoxu: 'Ultra Prime 💎', topstepu: 'Ultra Prime 💎', apexu: 'Ultra Prime 💎', tradeifyu: 'Ultra Prime 💎', mffuu: 'Builder Ultra Prime 💎', mffuru: 'Rapid EOD Ultra Prime 💎', mffupu: 'Pro Ultra Prime 💎', lucidprou: 'Pro Ultra Prime 💎', luciddailyu: 'Daily Ultra Prime 💎', lucidu: 'Flex Ultra Prime 💎', alphas: 'Standard', bulenox1: '1 trade/jour 1️⃣', topstep1: '1 trade/jour 1️⃣', apexu1: '1 trade/jour 1️⃣', mffuu1: 'Builder 1 trade/jour 1️⃣', lucidprou1: 'Pro 1 trade/jour 1️⃣', luciddailyu1: 'Daily 1 trade/jour 1️⃣', luciddaily1: 'Daily 50K 1 trade/jour 1️⃣', luciddaily150: 'Daily 150K 1 trade/jour 1️⃣', ftmo1: '100K 1 trade/jour 1️⃣', prime26: 'Prime 2026 🧪', prime27: 'Prime 2027 🛡️', blitz: 'Blitz 200K ⚡', lucidvote: 'Daily 50K vote 🗳️', ftmovote: 'Vote 200K 🗳️', the5ers1: '100K 1 trade/jour 1️⃣', topstepu1: '1 trade/jour 1️⃣', alphas1: 'Standard 1 trade/jour 1️⃣' };
   // comptes « sélectifs » (v153) : plan de la firme + « sélectif »
   const SEL_PLAN = { mffus: 'Builder', mffurs: 'Rapid EOD', mffups: 'Pro', lucidpros: 'Pro', luciddailys: 'Daily', luciddaily100s: 'Daily 100K' };
   const tagOf = (a) => { if (PLAN[a.id]) return PLAN[a.id]; if (a.tag === 'selective') return `${SEL_PLAN[a.id] ? `${SEL_PLAN[a.id]} ` : ''}${t('bot.tagSelective')} 🎯`; const g = a.tag || (a.id === 'lucidf' ? 'funded' : ''); return g === 'funded' ? t('bot.fundedShort') : g === 'daily' ? t('bot.tagDaily') : g === 'intraday' ? t('bot.tagIntraday') : g === 'combined' ? t('bot.tagCombined') : g === 'aggressive' ? t('bot.tagAggressive') : g === 'safe' ? t('bot.tagSafe') : g === 'top6' ? t('bot.tagTop6') : g === 'claude' ? t('bot.tagClaude') : g === 'top10' ? t('bot.tagTop10') : ''; };
@@ -834,16 +834,16 @@ export function createBot(ctx) {
   }
   // Firme qui interdit les bots (Apex, data.accounts[].bots = 'banned', bot v6.96) : en vrai, ce compte se trade à la main
   const botsBan = (a) => (a.id === 'prime26' ? `<span class="tm-ban" title="${esc(t('bot.primeNote'))}">🧪 ${esc(t('bot.primeTag'))}</span>` : a.id === 'prime27' ? `<span class="tm-ph-t" title="${esc(t('bot.prime27Note'))}">🛡️ ${esc(t('bot.prime27Tag'))}</span>` : a.id === 'blitz' ? `<span class="tm-ph-t" title="${esc(t('bot.blitzNote'))}">⚡ ${esc(t('bot.blitzTag'))}</span>` : a.bots === 'banned' ? `<span class="tm-ban" title="${esc(t('mc.apexBots', { f: a.firm }))}">🚫 ${esc(t('mc.botsBan'))}</span>` : '');
-  /** Compte « vote » (a.plan, bot v6.110) : voix du moment, évaluations achetées et argent du plan (lignes de la carte). */
+  /** Compte « vote » (a.plan, bot v6.110 : LucidDaily 50K ; v6.111 : FTMO 200K, sans nombre d'évaluations maximum) : voix du moment, évaluations achetées et argent du plan (lignes de la carte). */
   function planRows(a, row) {
     const p = a.plan;
     if (!p) return '';
-    const usd = (x) => `${Math.round(x).toLocaleString(ctx.locale())} $`;
+    const usd = (x) => `${Math.round(x).toLocaleString(ctx.locale())} $`, max = isNum(p.maxEvals);
     const v = p.votes, next = p.next ? esc(ctx.day(new Date(`${p.next}T12:00:00`).getTime())) : esc(t('bot.vNextDay'));
     const dir = v ? `<span class="${v.up ? 'up' : ''}">▲ ${v.up}</span> <span class="${v.down ? 'dn' : ''}">▼ ${v.down}</span>` : esc(t('bot.vNoVote'));
-    return `${p.state === 'off' ? row(esc(t('bot.vNext')), next) : p.state === 'wait' ? row(esc(t('bot.vWait')), esc(t('bot.vWaitV'))) : row(esc(t('bot.vVotes', { n: p.names?.length || 12 })), dir, v?.t ? `<em>${esc(ctx.time(v.t * 1000))}</em>` : '')}
+    return `${p.state === 'off' ? row(esc(t('bot.vNext')), next) : p.state === 'wait' ? row(esc(t(max ? 'bot.vWait' : 'bot.vPause')), esc(t(max ? 'bot.vWaitV' : 'bot.vPauseV'))) : row(esc(t('bot.vVotes', { n: p.names?.length || 12 })), dir, v?.t ? `<em>${esc(ctx.time(v.t * 1000))}</em>` : '')}
         ${v?.news ? row(esc(t('bot.vNews')), esc(v.news)) : ''}${p.stop ? row(esc(t('bot.vToday')), esc(t(`bot.vStop_${p.stop}`))) : ''}
-        ${row(esc(t('bot.vEvals')), `${p.evals} / ${p.maxEvals}`, `<em>${usd(p.price)}</em>`)}
+        ${row(esc(t(max ? 'bot.vEvals' : 'bot.vEvalsAll')), max ? `${p.evals} / ${p.maxEvals}` : p.evals, `<em>${usd(p.price)}</em>`)}
         ${row(esc(t('bot.vMoney')), `<span class="${cls(p.net)}">${signed(p.net)}</span>`, `<em>${usd(p.paid)} − ${usd(p.fees)}</em>`)}`;
   }
   /** Compte « vote » : le vote de chaque stratégie, puis ses chances simulées et ses limites. */
@@ -855,13 +855,14 @@ export function createBot(ctx) {
     const list = (p.names || []).map((x) => `<li class="${side[x.id] > 0 ? 'up' : side[x.id] < 0 ? 'dn' : ''}"><i>${side[x.id] > 0 ? '▲' : side[x.id] < 0 ? '▼' : '·'}</i>${esc(name(x))}</li>`).join('');
     const box = (id, title, body) => `<details class="tm-atr" data-atr="${esc(a.id)}-${id}"${st.atr?.has(`${a.id}-${id}`) ? ' open' : ''}><summary><b>${esc(title)}</b></summary>${body}</details>`;
     return (p.state === 'on' && list ? box('who', t('bot.vWho'), `<ul class="tm-votes">${list}</ul>`) : '')
-      + box('odds', t('bot.vOdds'), `<p class="tm-atr-n">${esc(t('bot.voteNote'))}</p><button type="button" class="tm-atr-all" data-mcopen="${esc(a.id)}">${esc(t('bot.vMc'))}</button>`);
+      + box('odds', t('bot.vOdds'), `<p class="tm-atr-n">${esc(t(a.id === 'ftmovote' ? 'bot.voteNoteF' : 'bot.voteNote'))}</p><button type="button" class="tm-atr-all" data-mcopen="${esc(a.id)}">${esc(t('bot.vMc'))}</button>`);
   }
   function accountHTML(a) {
     const ret = ((a.equity / a.capital) - 1) * 100;
     const danger = (u) => (u > 0.6 ? 'dn' : u > 0.3 ? 'wn' : 'up');
     const phase = a.phase === 'funded' ? t('bot.funded') : `${esc(trProgram(a.program, a.phase))} · ${t('bot.attempt', { n: a.attempt })}`;
     const row = (k, v, extra = '') => `<div class="tm-kv"><span>${k}</span><b>${v}</b>${extra}</div>`;
+    const dayStop = row(t(a.plan && isNum(a.dailyLimitPct) ? 'bot.vDayStop' : 'bot.tmDayStop', { v: money(a.dayStopUsd) }), a.dayStopped ? t('bot.tmDayStopped') : money(a.dayStopFloor), `<em>${Math.round((a.dayStopUsed || 0) * 100)} %</em>${bar(a.dayStopUsed, danger(a.dayStopUsed))}`);
     if (a.id === 'llm' || (a.id === 'llmstocks' && !isNum(a.target))) { // test paper du trader LLM (crypto) ; l'IA bourse a ses règles façon Lucid (carte normale + journal) : pas d'objectif ni de perte max, juste le solde et les trades
       const cl = a.closed, w = cl.filter((x) => x.pnl > 0).length;
       return `<section class="tm-acct">
@@ -890,9 +891,8 @@ export function createBot(ctx) {
     : row(t('bot.funded'), `${a.split} %`)}
         ${isNum(a.dailyLimitPct)
     ? row(t('bot.tmDay', { p: a.dailyLimitPct }), money(a.dailyFloor), `<em>${Math.round((a.dailyUsed || 0) * 100)} %</em>${bar(a.dailyUsed, danger(a.dailyUsed))}`)
-    : isNum(a.dayStopUsd)
-      ? row(t('bot.tmDayStop', { v: money(a.dayStopUsd) }), a.dayStopped ? t('bot.tmDayStopped') : money(a.dayStopFloor), `<em>${Math.round((a.dayStopUsed || 0) * 100)} %</em>${bar(a.dayStopUsed, danger(a.dayStopUsed))}`)
-      : row(t('bot.tmDayNone'), '—')}
+    : isNum(a.dayStopUsd) ? dayStop : row(t('bot.tmDayNone'), '—')}
+        ${a.plan && isNum(a.dailyLimitPct) && isNum(a.dayStopUsd) ? dayStop : ''}
         ${isNum(a.daysLeft) ? row(t('bot.tmWindow'), t('bot.tmDaysLeft', { n: a.daysLeft, m: a.windowDays })) : ''}
         ${row(t(a.trailing ? 'bot.tmMaxT' : 'bot.tmMax', { v: money(a.maxLoss) }), money(a.maxFloor), `<em>${Math.round((a.maxUsed || 0) * 100)} %</em>${bar(a.maxUsed, danger(a.maxUsed))}`)}
         ${a.phase === 'funded'
